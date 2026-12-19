@@ -15,6 +15,8 @@ struct MediaInfo {
     double durationSec = 0.0;
     int width = 0;
     int height = 0;
+    bool hasVideo = false;
+    bool hasAudio = false;
     qint64 sizeBytes = 0;
     bool readable = false;
     QString error;

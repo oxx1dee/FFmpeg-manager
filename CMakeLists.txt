@@ -23,10 +23,14 @@ add_library(ffmpeg_core STATIC
     src/core/FfmpegLocator.cpp
     src/core/MediaProbe.h
     src/core/MediaProbe.cpp
+    src/core/Operation.h
+    src/core/Operation.cpp
+    src/core/OperationInternals.h
+    src/core/OperationCatalog.cpp
+    src/core/OperationBuilders.cpp
 )
 target_include_directories(ffmpeg_core PUBLIC src)
 target_link_libraries(ffmpeg_core PUBLIC Qt6::Core Qt6::Network)
-target_compile_definitions(ffmpeg_core PUBLIC QT_NO_CAST_FROM_ASCII QT_NO_CAST_TO_ASCII)
 
 add_executable(ffmpeg-manager WIN32
     src/main.cpp

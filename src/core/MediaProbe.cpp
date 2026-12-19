@@ -137,6 +137,8 @@ MediaInfo probeMedia(const FfmpegInfo& ffmpeg, const QString& path)
     }
 
     info.readable = true;
+    info.hasVideo = hasVideo;
+    info.hasAudio = hasAudio;
     info.durationSec = duration > 0.0 ? duration : 0.0;
 
     if (isImageExt(info.ext) && hasVideo)

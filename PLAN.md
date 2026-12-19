@@ -1,4 +1,4 @@
-# FFmpeg Manager Implementation Plan
+﻿# FFmpeg Manager Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -47,11 +47,11 @@
 - Produces: `namespace core { QString normalizeExt(const QString&); bool isValidExt(const QString&); bool isValidFileName(const QString&, QString* error); QString uniqueFilePath(const QString& dir, const QString& base, const QString& ext, const QString& suffix, QSet<QString>* reserved); QString uniqueCustomFilePath(const QString& dir, const QString& requestedName, const QString& ext, bool* ok, QString* error, QSet<QString>* reserved); QString tempOutputPath(const QString& dir, const QString& ext); }`
 - Produces: `namespace core { class ProgressParser { public: struct Update { bool hasTime=false; double seconds=0; bool ended=false; }; Update feedLine(const QString& line); void reset(); }; }`
 
-- [ ] **Step 1:** Создать `CMakeLists.txt` (C++20, `AUTOMOC`, `ffmpeg_core` STATIC, `tests/` при `BUILD_TESTING`), `.gitignore`, `tests/CMakeLists.txt`; написать падающие тесты `test_core_utils.cpp` на именование (`icon.jpg`→`icon.png`; png→png суффикс `_png`; коллизии `icon (2).png`; кириллица; запрет `CON`, `a/b`, пустого имени), `parseTime` (`5`, `01:02`, `1:02:03.5`, отказ `abc`, `-1`), `formatDuration`, `ProgressParser` (`out_time_us`, `out_time_ms`, `progress=end`, мусор).
-- [ ] **Step 2:** Собрать и убедиться, что тесты падают (нет реализаций).
-- [ ] **Step 3:** Реализовать `TimeUtils`, `OutputNaming`, `ProgressParser`; подключить тесты в CTest.
-- [ ] **Step 4:** `scripts/build.ps1` (поиск Qt/CMake/Ninja/MinGW, конфигурация, сборка, `ctest --output-on-failure`), запустить — все тесты Task 1 зелёные.
-- [ ] **Step 5:** Коммит `chore: scaffold cmake project and core utilities` (включая SPEC.md, PLAN.md, .gitignore).
+- [x] **Step 1:** Создать `CMakeLists.txt` (C++20, `AUTOMOC`, `ffmpeg_core` STATIC, `tests/` при `BUILD_TESTING`), `.gitignore`, `tests/CMakeLists.txt`; написать падающие тесты `test_core_utils.cpp` на именование (`icon.jpg`→`icon.png`; png→png суффикс `_png`; коллизии `icon (2).png`; кириллица; запрет `CON`, `a/b`, пустого имени), `parseTime` (`5`, `01:02`, `1:02:03.5`, отказ `abc`, `-1`), `formatDuration`, `ProgressParser` (`out_time_us`, `out_time_ms`, `progress=end`, мусор).
+- [x] **Step 2:** Собрать и убедиться, что тесты падают (нет реализаций).
+- [x] **Step 3:** Реализовать `TimeUtils`, `OutputNaming`, `ProgressParser`; подключить тесты в CTest.
+- [x] **Step 4:** `scripts/build.ps1` (поиск Qt/CMake/Ninja/MinGW, конфигурация, сборка, `ctest --output-on-failure`), запустить — все тесты Task 1 зелёные.
+- [x] **Step 5:** Коммит `chore: scaffold cmake project and core utilities` (включая SPEC.md, PLAN.md, .gitignore).
 
 ### Task 2: Поиск ffmpeg/ffprobe и зондирование медиа
 
@@ -64,10 +64,10 @@
 - Produces: `enum class MediaKind { Image, Video, Audio, Unknown }; struct MediaInfo { QString path; QString ext; MediaKind kind=MediaKind::Unknown; double durationSec=0; int width=0; int height=0; qint64 sizeBytes=0; bool readable=false; QString error; }; MediaInfo probeMedia(const FfmpegInfo& ffmpeg, const QString& path);`
 - Produces: `QString mediaKindLabel(MediaKind kind); QString mediaSummary(const MediaInfo& info);`
 
-- [ ] **Step 1:** Тесты: `locateFfmpeg()` находит установленный ffmpeg и ffprobe, версия непустая; неверный настроенный путь не ломает поиск; `probeMedia` для сгенерированных ffmpeg изображения 128×96 (Image, width/height), видео с аудио (Video, duration>0, width/height), аудио (Audio, duration>0), битого файла (Unknown, readable=false), gif (Video).
-- [ ] **Step 2:** Убедиться, что тесты падают.
-- [ ] **Step 3:** Реализовать `FfmpegLocator` (настроенный путь → `PATH` → рядом с exe → типичные каталоги; `ffprobe` рядом с ffmpeg/в PATH; `-version`) и `MediaProbe` (`ffprobe -print_format json`, классификация по расширению и потокам, `attached_pic` игнорируется).
-- [ ] **Step 4:** Запустить тесты — зелёные; коммит `feat: add ffmpeg locator and media probe`.
+- [x] **Step 1:** Тесты: `locateFfmpeg()` находит установленный ffmpeg и ffprobe, версия непустая; неверный настроенный путь не ломает поиск; `probeMedia` для сгенерированных ffmpeg изображения 128×96 (Image, width/height), видео с аудио (Video, duration>0, width/height), аудио (Audio, duration>0), битого файла (Unknown, readable=false), gif (Video).
+- [x] **Step 2:** Убедиться, что тесты падают.
+- [x] **Step 3:** Реализовать `FfmpegLocator` (настроенный путь → `PATH` → рядом с exe → типичные каталоги; `ffprobe` рядом с ffmpeg/в PATH; `-version`) и `MediaProbe` (`ffprobe -print_format json`, классификация по расширению и потокам, `attached_pic` игнорируется).
+- [x] **Step 4:** Запустить тесты — зелёные; коммит `feat: add ffmpeg locator and media probe`.
 
 ### Task 3: Каталог операций и сборка команд
 
@@ -84,9 +84,9 @@
   - `QList<Operation> operationCatalog(); QList<Operation> applicableOperations(const QList<Operation>& catalog, const QList<MediaInfo>& files, const QString& query); QString sameExt(const MediaInfo& info); bool parsePositiveIntField(const QVariantMap& values, const QString& key, int* out, bool* wasSet); QString atempoChain(double speed); QString scaleFilter(int w, int h, bool fit, bool video); QString subtitleForOperation(const Operation& op); QString previewCommand(const QStringList& args);`
 - Каталог: все операции из SPEC.md §8 (PNG/JPG/WebP/BMP/TIFF/ICO, изменить размер/обрезка/поворот изображения; MP4, WebM, сменить контейнер, обрезка/размер/FPS/поворот видео, убрать звук, GIF, кадр, склейка, замена звука, скорость; MP3/WAV/FLAC/OGG/AAC, обрезка/сжатие/нормализация/скорость звука; ручной режим). Ручной режим: `-i {input} ... {output}` добавляются при отсутствии плейсхолдеров.
 - Тесты: для каждой операции каталога проверить `resolve` (расширение, суффикс, ошибки валидации) и ключевые аргументы `buildArgs`; PNG 64×64 содержит `scale=64:64` и `-frames:v 1`; ручной режим с кавычками/без плейсхолдеров/недопустимым расширением/пустыми аргументами; `applicableOperations` для одиночного изображения, смеси видео+аудио, неизвестного файла, поиска `png`, `сжать`, `mp3`; `atempoChain(4.0)` = `atempo=2.0,atempo=2.0`; `scaleFilter`.
-- [ ] **Step 1:** Тесты (падающие).
-- [ ] **Step 2:** Реализовать `Operation`, каталог и билдеры; проверить наличие кодеков в сборке (`ffmpeg -encoders`) и при необходимости скорректировать (например, `libvpx-vp9`, `libopus`, `libvorbis`).
-- [ ] **Step 3:** Тесты зелёные; коммит `feat: add ffmpeg operation catalog and command builders`.
+- [x] **Step 1:** Тесты (падающие).
+- [x] **Step 2:** Реализовать `Operation`, каталог и билдеры; проверить наличие кодеков в сборке (`ffmpeg -encoders`) и при необходимости скорректировать (например, `libvpx-vp9`, `libopus`, `libvorbis`).
+- [x] **Step 3:** Тесты зелёные; коммит `feat: add ffmpeg operation catalog and command builders`.
 
 ### Task 4: Планирование и выполнение пакета (JobRunner)
 
