@@ -19,6 +19,10 @@ add_library(ffmpeg_core STATIC
     src/core/OutputNaming.cpp
     src/core/ProgressParser.h
     src/core/ProgressParser.cpp
+    src/core/FfmpegLocator.h
+    src/core/FfmpegLocator.cpp
+    src/core/MediaProbe.h
+    src/core/MediaProbe.cpp
 )
 target_include_directories(ffmpeg_core PUBLIC src)
 target_link_libraries(ffmpeg_core PUBLIC Qt6::Core Qt6::Network)

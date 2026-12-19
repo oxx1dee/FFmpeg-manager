@@ -6,3 +6,4 @@ function(add_ffmpeg_test name source)
 endfunction()
 
 add_ffmpeg_test(test_core_utils test_core_utils.cpp)
+add_ffmpeg_test(test_media test_media.cpp)
