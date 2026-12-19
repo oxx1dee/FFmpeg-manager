@@ -1,0 +1,35 @@
+cmake_minimum_required(VERSION 3.21)
+
+project(FFmpegManager VERSION 0.1.0 LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+set(CMAKE_AUTOMOC ON)
+set(CMAKE_AUTORCC ON)
+set(CMAKE_AUTOUIC ON)
+
+find_package(Qt6 6.8 REQUIRED COMPONENTS Core Network Widgets Test)
+
+add_library(ffmpeg_core STATIC
+    src/core/TimeUtils.h
+    src/core/TimeUtils.cpp
+    src/core/OutputNaming.h
+    src/core/OutputNaming.cpp
+    src/core/ProgressParser.h
+    src/core/ProgressParser.cpp
+)
+target_include_directories(ffmpeg_core PUBLIC src)
+target_link_libraries(ffmpeg_core PUBLIC Qt6::Core Qt6::Network)
+target_compile_definitions(ffmpeg_core PUBLIC QT_NO_CAST_FROM_ASCII QT_NO_CAST_TO_ASCII)
+
+add_executable(ffmpeg-manager WIN32
+    src/main.cpp
+)
+target_link_libraries(ffmpeg-manager PRIVATE ffmpeg_core Qt6::Widgets)
+
+include(CTest)
+if(BUILD_TESTING)
+    add_subdirectory(tests)
+endif()
