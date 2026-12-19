@@ -187,6 +187,25 @@ QString previewCommand(const QStringList& args)
     return parts.join(QLatin1Char(' '));
 }
 
+QString substituteManualPlaceholders(const QString& token, const QString& input, const QString& output)
+{
+    QString result;
+    result.reserve(token.size());
+    for (qsizetype i = 0; i < token.size();) {
+        if (token.mid(i, 7) == QLatin1String("{input}")) {
+            result += input;
+            i += 7;
+        } else if (token.mid(i, 8) == QLatin1String("{output}")) {
+            result += output;
+            i += 8;
+        } else {
+            result += token.at(i);
+            ++i;
+        }
+    }
+    return result;
+}
+
 QStringList buildManualArgs(const BuildContext& ctx)
 {
     QStringList tokens;
@@ -206,11 +225,8 @@ QStringList buildManualArgs(const BuildContext& ctx)
     QStringList args;
     if (!hasInput)
         args << QStringLiteral("-i") << ctx.inputPath;
-    for (QString token : tokens) {
-        token.replace(QStringLiteral("{input}"), ctx.inputPath);
-        token.replace(QStringLiteral("{output}"), ctx.outputPath);
-        args.append(token);
-    }
+    for (const QString& token : tokens)
+        args.append(substituteManualPlaceholders(token, ctx.inputPath, ctx.outputPath));
     if (!hasOutput)
         args.append(ctx.outputPath);
     return args;

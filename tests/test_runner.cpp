@@ -40,6 +40,7 @@ private slots:
     void cyrillicAndSpacesInPaths();
     void manualModeAndPreview();
     void videoAudioSmoke();
+    void oddDimensionsAreHandled();
     void invalidCommandFailsAndCleansTemp();
     void cancelAllStopsBatch();
     void cancelAllBeforeStartMarksAllCanceled();
@@ -178,6 +179,16 @@ void TestRunner::initTestCase()
                                QStringLiteral("libx264"), QStringLiteral("-pix_fmt"), QStringLiteral("yuv420p")})
                  .isEmpty(),
              "video_noaudio.mp4 fixture");
+    QVERIFY2(!generateFixture(QStringLiteral("odd.mp4"),
+                              {QStringLiteral("-f"), QStringLiteral("lavfi"), QStringLiteral("-i"),
+                               QStringLiteral("testsrc=duration=1:size=64x48:rate=10"), QStringLiteral("-f"),
+                               QStringLiteral("lavfi"), QStringLiteral("-i"),
+                               QStringLiteral("sine=frequency=440:duration=1"), QStringLiteral("-vf"),
+                               QStringLiteral("scale=63:47"), QStringLiteral("-c:v"), QStringLiteral("libx264"),
+                               QStringLiteral("-pix_fmt"), QStringLiteral("yuv444p"), QStringLiteral("-c:a"),
+                               QStringLiteral("aac"), QStringLiteral("-shortest")})
+                 .isEmpty(),
+             "odd.mp4 fixture");
     QVERIFY2(!generateFixture(QStringLiteral("audio.wav"),
                               {QStringLiteral("-f"), QStringLiteral("lavfi"), QStringLiteral("-i"),
                                QStringLiteral("sine=frequency=440:duration=1")})
@@ -658,6 +669,80 @@ void TestRunner::videoAudioSmoke()
     QCOMPARE(speed.kind, MediaKind::Video);
     QVERIFY(!speed.hasAudio);
     QVERIFY2(speed.durationSec > 0.15 && speed.durationSec < 0.9, qPrintable(QString::number(speed.durationSec)));
+    QVERIFY2(tempFiles(dir.path()).isEmpty(), qPrintable(tempFiles(dir.path()).join(QLatin1Char(','))));
+}
+
+void TestRunner::oddDimensionsAreHandled()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString odd = copyFixture(dir, QStringLiteral("odd.mp4"));
+    const QString even = copyFixture(dir, QStringLiteral("video.mp4"));
+    QVERIFY(!odd.isEmpty() && !even.isEmpty());
+    const MediaInfo oddInfo = probe(odd);
+    QVERIFY2(oddInfo.readable, qPrintable(oddInfo.error));
+    QCOMPARE(oddInfo.width, 63);
+    QCOMPARE(oddInfo.height, 47);
+
+    // Explicit odd sizes for H.264 are rejected at plan time.
+    QList<PlannedJob> jobs =
+        planOne(even, QStringLiteral("video_resize"), V({{"width", "641"}, {"height", "359"}}));
+    QCOMPARE(jobs.size(), 1);
+    QVERIFY(!jobs.first().planOk);
+    QVERIFY2(jobs.first().planError.contains(QStringLiteral("чётн")), qPrintable(jobs.first().planError));
+    jobs = planOne(even, QStringLiteral("video_mp4"), V({{"width", "641"}}));
+    QVERIFY(!jobs.first().planOk);
+
+    // Re-encoding odd-dimension sources without scaling still succeeds and rounds to even.
+    const QList<JobRequest> requests = {
+        makeRequest(odd, QStringLiteral("video_trim"), V({{"duration", "0.5"}})),
+        makeRequest(odd, QStringLiteral("video_speed"), V({{"speed", "2"}})),
+        makeRequest(odd, QStringLiteral("video_rotate")),
+        makeRequest(even, QStringLiteral("video_resize"), V({{"width", "100"}, {"height", "80"}})),
+    };
+    jobs = planBatch(requests, m_ffmpeg.ffmpegPath);
+    const QStringList expectedNames = {QStringLiteral("odd_trimmed.mp4"), QStringLiteral("odd_speed.mp4"),
+                                       QStringLiteral("odd_rotated.mp4"), QStringLiteral("video_resized.mp4")};
+    for (qsizetype i = 0; i < jobs.size(); ++i) {
+        QVERIFY2(jobs.at(i).planOk, qPrintable(jobs.at(i).planError));
+        QCOMPARE(QFileInfo(jobs.at(i).finalPath).fileName(), expectedNames.at(i));
+    }
+
+    JobRunner runner;
+    runner.setFfmpegPath(m_ffmpeg.ffmpegPath);
+    QSignalSpy finishedSpy(&runner, SIGNAL(jobFinished(int,int,QString,QString,QString,QString)));
+    QSignalSpy batchSpy(&runner, SIGNAL(batchFinished(int,int,int)));
+    runner.start(jobs);
+    QVERIFY2(waitForSpy(batchSpy, 1, 120000), "batch timeout");
+    const QString failSummary = [&finishedSpy]() {
+        QStringList lines;
+        for (const QList<QVariant>& call : finishedSpy) {
+            if (call.at(1).toInt() != 0)
+                lines << QStringLiteral("job %1: %2").arg(call.at(0).toInt()).arg(call.at(5).toString());
+        }
+        return lines.join(QLatin1Char('\n'));
+    }();
+    QVERIFY2(failSummary.isEmpty(), qPrintable(failSummary));
+    QCOMPARE(batchSpy.at(0).at(0).toInt(), 4);
+    QCOMPARE(batchSpy.at(0).at(1).toInt(), 0);
+    QCOMPARE(batchSpy.at(0).at(2).toInt(), 0);
+
+    const MediaInfo trimmed = probe(jobs.at(0).finalPath);
+    QVERIFY2(trimmed.readable, qPrintable(trimmed.error));
+    QCOMPARE(trimmed.width, 62);
+    QCOMPARE(trimmed.height, 46);
+    for (int i = 0; i < 4; ++i) {
+        const MediaInfo info = probe(jobs.at(i).finalPath);
+        QVERIFY2(info.readable, qPrintable(QStringLiteral("job %1: %2").arg(i).arg(info.error)));
+        QCOMPARE(info.width % 2, 0);
+        QCOMPARE(info.height % 2, 0);
+    }
+    const MediaInfo rotated = probe(jobs.at(2).finalPath);
+    QCOMPARE(rotated.width, 46);
+    QCOMPARE(rotated.height, 62);
+    const MediaInfo resized = probe(jobs.at(3).finalPath);
+    QCOMPARE(resized.width, 100);
+    QCOMPARE(resized.height, 80);
     QVERIFY2(tempFiles(dir.path()).isEmpty(), qPrintable(tempFiles(dir.path()).join(QLatin1Char(','))));
 }
 

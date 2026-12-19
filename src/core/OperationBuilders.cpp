@@ -179,6 +179,33 @@ bool readSizeValues(const QVariantMap& values, bool requireAny, SizeValues* out,
     return true;
 }
 
+bool readH264SizeValues(const QVariantMap& values, bool requireAny, SizeValues* out, QString* error)
+{
+    if (!readSizeValues(values, requireAny, out, error))
+        return false;
+    if (out->width > 0 && out->width % 2 != 0) {
+        if (error)
+            *error = QStringLiteral("Поле «Ширина»: для видео H.264 значение должно быть чётным.");
+        return false;
+    }
+    if (out->height > 0 && out->height % 2 != 0) {
+        if (error)
+            *error = QStringLiteral("Поле «Высота»: для видео H.264 значение должно быть чётным.");
+        return false;
+    }
+    return true;
+}
+
+QString evenVideoFilter()
+{
+    return QStringLiteral("scale=trunc(iw/2)*2:trunc(ih/2)*2");
+}
+
+QString ensureEvenVideoFilter(const QString& filter)
+{
+    return filter.isEmpty() ? evenVideoFilter() : filter + QLatin1Char(',') + evenVideoFilter();
+}
+
 bool readRequiredPositive(const QVariantMap& values, const QString& key, const QString& label, int* out,
                           QString* error)
 {
@@ -426,7 +453,7 @@ ResolveResult resolveVideoMp4(const ResolveContext& ctx)
     if (!readIntChecked(ctx.values, QStringLiteral("crf"), QStringLiteral("CRF"), 18, 32, 23, &crf, &error)
         || !readChoiceChecked(ctx.values, QStringLiteral("preset"), QStringLiteral("Пресет"), transcodePresets(),
                               QStringLiteral("medium"), &preset, &error)
-        || !readSizeValues(ctx.values, false, &size, &error)) {
+        || !readH264SizeValues(ctx.values, false, &size, &error)) {
         result.error = error;
         return result;
     }
@@ -494,7 +521,7 @@ ResolveResult resolveVideoResize(const ResolveContext& ctx)
     ResolveResult result;
     QString error;
     SizeValues size;
-    if (!readSizeValues(ctx.values, true, &size, &error)) {
+    if (!readH264SizeValues(ctx.values, true, &size, &error)) {
         result.error = error;
         return result;
     }
@@ -837,8 +864,7 @@ QStringList buildVideoMp4Args(const BuildContext& ctx)
     readSizeValues(ctx.values, false, &size, &error);
     QStringList args = {QStringLiteral("-i"), ctx.inputPath};
     const QString filter = scaleFilter(size.width, size.height, size.fit, true);
-    if (!filter.isEmpty())
-        args << QStringLiteral("-vf") << filter;
+    args << QStringLiteral("-vf") << (filter.isEmpty() ? evenVideoFilter() : filter);
     args << mp4Tail(crf, preset) << ctx.outputPath;
     return args;
 }
@@ -870,7 +896,7 @@ QStringList buildVideoTrimArgs(const BuildContext& ctx)
     const double start = timeValue(ctx.values, QStringLiteral("start"), 0.0);
     const double duration = timeValue(ctx.values, QStringLiteral("duration"), 0.0);
     QStringList args = {QStringLiteral("-i"), ctx.inputPath, QStringLiteral("-ss"), formatSeconds(start),
-                        QStringLiteral("-t"), formatSeconds(duration)};
+                        QStringLiteral("-t"), formatSeconds(duration), QStringLiteral("-vf"), evenVideoFilter()};
     args << mp4Tail(23) << ctx.outputPath;
     return args;
 }
@@ -889,7 +915,8 @@ QStringList buildVideoResizeArgs(const BuildContext& ctx)
 QStringList buildVideoFpsArgs(const BuildContext& ctx)
 {
     const int fps = parseIntValue(ctx.values, QStringLiteral("fps"), 30);
-    QStringList args = {QStringLiteral("-i"), ctx.inputPath, QStringLiteral("-r"), QString::number(fps)};
+    QStringList args = {QStringLiteral("-i"),  ctx.inputPath, QStringLiteral("-r"),
+                        QString::number(fps),     QStringLiteral("-vf"), evenVideoFilter()};
     args << mp4Tail(23) << ctx.outputPath;
     return args;
 }
@@ -900,7 +927,8 @@ QStringList buildVideoRotateArgs(const BuildContext& ctx)
                                      rotateVideoModes().first());
     bool ok = false;
     const QString filter = rotateVideoFilter(mode, &ok);
-    QStringList args = {QStringLiteral("-i"), ctx.inputPath, QStringLiteral("-vf"), filter};
+    QStringList args = {QStringLiteral("-i"), ctx.inputPath, QStringLiteral("-vf"),
+                        ensureEvenVideoFilter(filter)};
     args << mp4Tail(23) << ctx.outputPath;
     return args;
 }
@@ -951,7 +979,8 @@ QStringList buildConcatArgs(const BuildContext& ctx)
                         QStringLiteral("-i"),
                         second,
                         QStringLiteral("-filter_complex"),
-                        QStringLiteral("[0:v][0:a][1:v][1:a]concat=n=2:v=1:a=1[v][a]"),
+                        QStringLiteral("[0:v][0:a][1:v][1:a]concat=n=2:v=1:a=1[v0][a];[v0]%1[v]")
+                            .arg(evenVideoFilter()),
                         QStringLiteral("-map"),
                         QStringLiteral("[v]"),
                         QStringLiteral("-map"),
@@ -977,12 +1006,15 @@ QStringList buildVideoSpeedArgs(const BuildContext& ctx)
     const QString speedText = formatNumber(speed);
     QStringList args = {QStringLiteral("-i"), ctx.inputPath};
     if (ctx.info.hasAudio) {
-        const QString graph = QStringLiteral("[0:v]setpts=PTS/%1[v];[0:a]%2[a]").arg(speedText, atempoChain(speed));
+        const QString graph = QStringLiteral("[0:v]setpts=PTS/%1,%2[v];[0:a]%3[a]")
+                                  .arg(speedText, evenVideoFilter(), atempoChain(speed));
         args << QStringLiteral("-filter_complex") << graph << QStringLiteral("-map") << QStringLiteral("[v]")
              << QStringLiteral("-map") << QStringLiteral("[a]");
         args << mp4Tail(23) << ctx.outputPath;
     } else {
-        args << QStringLiteral("-vf") << QStringLiteral("setpts=PTS/") + speedText << QStringLiteral("-c:v")
+        args << QStringLiteral("-vf")
+             << QStringLiteral("setpts=PTS/") + speedText + QLatin1Char(',') + evenVideoFilter();
+        args << QStringLiteral("-c:v")
              << QStringLiteral("libx264") << QStringLiteral("-crf") << QStringLiteral("23")
              << QStringLiteral("-pix_fmt") << QStringLiteral("yuv420p") << QStringLiteral("-an")
              << QStringLiteral("-movflags") << QStringLiteral("+faststart") << ctx.outputPath;

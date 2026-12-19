@@ -453,6 +453,7 @@ void MainWindow::reloadFfmpeg()
 
 void MainWindow::reprobeAndRefresh()
 {
+    // shortcut: probing is synchronous on the UI thread, move to a worker if slow/network files become common
     for (core::MediaInfo& info : m_files)
         info = core::probeMedia(m_ffmpeg, info.path);
     refreshFilesList();
@@ -536,6 +537,7 @@ bool MainWindow::addFiles(const QStringList& paths)
         if (duplicate)
             continue;
 
+        // shortcut: probing is synchronous on the UI thread, move to a worker if slow/network files become common
         core::MediaInfo probed = core::probeMedia(m_ffmpeg, absolute);
         probed.path = absolute;
         added.append(probed);

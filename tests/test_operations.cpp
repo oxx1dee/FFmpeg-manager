@@ -349,7 +349,7 @@ void TestOperations::videoMp4AndWebm()
     QVERIFY(hasPair(args, "-c:a", "aac"));
     QVERIFY(hasPair(args, "-b:a", "192k"));
     QVERIFY(args.contains("+faststart"));
-    QVERIFY(!args.contains("-vf"));
+    QCOMPARE(tokenAfter(args, "-vf"), "scale=trunc(iw/2)*2:trunc(ih/2)*2");
     QCOMPARE(args.last(), "out.mp4");
 
     const QVariantMap custom = V({{"crf", "20"}, {"preset", "slow"}, {"width", "640"}, {"height", "360"}});
@@ -365,6 +365,10 @@ void TestOperations::videoMp4AndWebm()
     QVERIFY(!resolveWith(*mp4, videoInfo(), V({{"crf", "abc"}})).ok);
     QVERIFY(!resolveWith(*mp4, videoInfo(), V({{"preset", "turbo"}})).ok);
     QVERIFY(!resolveWith(*mp4, videoInfo(), V({{"width", "-2"}})).ok);
+    QVERIFY(!resolveWith(*mp4, videoInfo(), V({{"width", "641"}, {"height", "360"}})).ok);
+    QVERIFY(!resolveWith(*mp4, videoInfo(), V({{"width", "640"}, {"height", "359"}})).ok);
+    QVERIFY(!resolveWith(*mp4, videoInfo(), V({{"width", "641"}})).ok);
+    QVERIFY(resolveWith(*mp4, videoInfo(), V({{"width", "640"}, {"height", "360"}})).ok);
 
     const Operation* webm = opById(catalog, "video_webm");
     QVERIFY(webm);
@@ -424,6 +428,7 @@ void TestOperations::videoRemuxTrimResizeFpsRotateMute()
     QVERIFY(hasPair(args, "-c:a", "aac"));
     QVERIFY(hasPair(args, "-b:a", "192k"));
     QVERIFY(args.contains("+faststart"));
+    QCOMPARE(tokenAfter(args, "-vf"), "scale=trunc(iw/2)*2:trunc(ih/2)*2");
     QCOMPARE(args.last(), "out.mp4");
 
     args = argsWith(*trim, videoInfo(), V({{"duration", "00:10"}}), "in.mkv", "out.mp4");
@@ -448,6 +453,9 @@ void TestOperations::videoRemuxTrimResizeFpsRotateMute()
     QVERIFY(hasPair(args, "-crf", "23"));
     QVERIFY(hasPair(args, "-c:a", "aac"));
     QVERIFY(!resolveWith(*vresize, videoInfo(), {}).ok);
+    QVERIFY(!resolveWith(*vresize, videoInfo(), V({{"width", "321"}})).ok);
+    QVERIFY(!resolveWith(*vresize, videoInfo(), V({{"width", "320"}, {"height", "241"}})).ok);
+    QVERIFY(resolveWith(*vresize, videoInfo(), V({{"width", "320"}, {"height", "240"}})).ok);
 
     const Operation* fps = opById(catalog, "video_fps");
     QVERIFY(fps);
@@ -458,6 +466,7 @@ void TestOperations::videoRemuxTrimResizeFpsRotateMute()
     args = argsWith(*fps, videoInfo(), {}, "in.mkv", "out.mp4");
     QVERIFY(hasPair(args, "-r", "30"));
     QVERIFY(hasPair(args, "-c:v", "libx264"));
+    QCOMPARE(tokenAfter(args, "-vf"), "scale=trunc(iw/2)*2:trunc(ih/2)*2");
     args = argsWith(*fps, videoInfo(), V({{"fps", "24"}}), "in.mkv", "out.mp4");
     QVERIFY(hasPair(args, "-r", "24"));
     QVERIFY(!resolveWith(*fps, videoInfo(), V({{"fps", "0"}})).ok);
@@ -471,11 +480,12 @@ void TestOperations::videoRemuxTrimResizeFpsRotateMute()
     QCOMPARE(r.outputExt, "mp4");
     QCOMPARE(r.suffix, "_rotated");
     args = argsWith(*vrotate, videoInfo(), {}, "in.mkv", "out.mp4");
-    QCOMPARE(tokenAfter(args, "-vf"), "transpose=1");
+    QCOMPARE(tokenAfter(args, "-vf"), "transpose=1,scale=trunc(iw/2)*2:trunc(ih/2)*2");
     QVERIFY(hasPair(args, "-c:v", "libx264"));
     args = argsWith(*vrotate, videoInfo(), V({{"mode", "180°"}}), "in.mkv", "out.mp4");
     QVERIFY(tokenAfter(args, "-vf").contains("hflip"));
     QVERIFY(tokenAfter(args, "-vf").contains("vflip"));
+    QVERIFY(tokenAfter(args, "-vf").endsWith("scale=trunc(iw/2)*2:trunc(ih/2)*2"));
     QVERIFY(!resolveWith(*vrotate, videoInfo(), V({{"mode", "Отразить"}})).ok);
 
     const Operation* mute = opById(catalog, "video_mute");
@@ -589,6 +599,7 @@ void TestOperations::videoConcatReplaceAudioSpeed()
     QCOMPARE(args.mid(0, 4), QStringList({"-i", "first.mp4", "-i", secondVideo}));
     const QString graph = tokenAfter(args, "-filter_complex");
     QVERIFY2(graph.contains("concat=n=2:v=1:a=1"), qPrintable(graph));
+    QVERIFY2(graph.contains("scale=trunc(iw/2)*2:trunc(ih/2)*2"), qPrintable(graph));
     QVERIFY(hasPair(args, "-map", "[v]"));
     QVERIFY(hasPair(args, "-map", "[a]"));
     QVERIFY(hasPair(args, "-c:v", "libx264"));
@@ -624,7 +635,7 @@ void TestOperations::videoConcatReplaceAudioSpeed()
 
     // No audio: video-only setpts.
     args = argsWith(*speed, videoInfo("mp4", false), {}, "in.mp4", "out.mp4");
-    QCOMPARE(tokenAfter(args, "-vf"), "setpts=PTS/2.0");
+    QCOMPARE(tokenAfter(args, "-vf"), "setpts=PTS/2.0,scale=trunc(iw/2)*2:trunc(ih/2)*2");
     QVERIFY(args.contains("-an"));
     QVERIFY(!args.contains("-filter_complex"));
     QVERIFY(hasPair(args, "-c:v", "libx264"));
@@ -633,7 +644,7 @@ void TestOperations::videoConcatReplaceAudioSpeed()
     // With audio: setpts + atempo chain through filter_complex.
     args = argsWith(*speed, videoInfo("mp4", true), {}, "in.mp4", "out.mp4");
     const QString vGraph = tokenAfter(args, "-filter_complex");
-    QVERIFY2(vGraph.contains("setpts=PTS/2.0"), qPrintable(vGraph));
+    QVERIFY2(vGraph.contains("setpts=PTS/2.0,scale=trunc(iw/2)*2:trunc(ih/2)*2"), qPrintable(vGraph));
     QVERIFY2(vGraph.contains("atempo=2.0"), qPrintable(vGraph));
     QVERIFY(hasPair(args, "-map", "[v]"));
     QVERIFY(hasPair(args, "-map", "[a]"));
@@ -821,6 +832,13 @@ void TestOperations::manualMode()
     ctx.values = V({{"args", "-i {input} -metadata \"title=My Video\" {output}"}});
     QCOMPARE(buildManualArgs(ctx), QStringList({"-i", "C:/My Files/иконка сервера.jpg", "-metadata",
                                                 "title=My Video", "C:/My Files/icon.png"}));
+
+    // Placeholder-looking text inside substituted paths is never re-expanded.
+    ctx.inputPath = "C:/tmp/{output}/icon.jpg";
+    ctx.outputPath = "C:/tmp/{input}/out.png";
+    ctx.values = V({{"args", "-i {input} -metadata comment={output} {output}"}});
+    QCOMPARE(buildManualArgs(ctx), QStringList({"-i", "C:/tmp/{output}/icon.jpg", "-metadata",
+                                                "comment=C:/tmp/{input}/out.png", "C:/tmp/{input}/out.png"}));
 
     // Unbalanced quotes are rejected before launch.
     r = resolveWith(*manual, imageInfo(), V({{"args", "-vf \"scale=64:64"}}));
