@@ -28,6 +28,10 @@ add_library(ffmpeg_core STATIC
     src/core/OperationInternals.h
     src/core/OperationCatalog.cpp
     src/core/OperationBuilders.cpp
+    src/core/JobPlanner.h
+    src/core/JobPlanner.cpp
+    src/core/JobRunner.h
+    src/core/JobRunner.cpp
 )
 target_include_directories(ffmpeg_core PUBLIC src)
 target_link_libraries(ffmpeg_core PUBLIC Qt6::Core Qt6::Network)

@@ -117,14 +117,15 @@ MediaInfo probeMedia(const FfmpegInfo& ffmpeg, const QString& path)
                 stream.value(QStringLiteral("disposition")).toObject().value(QStringLiteral("attached_pic")).toInt() == 1;
             if (attachedPic)
                 continue;
+            const int streamWidth = stream.value(QStringLiteral("width")).toInt();
+            const int streamHeight = stream.value(QStringLiteral("height")).toInt();
+            // ffprobe returns exit code 0 for undecodable image stubs with 0x0 dimensions.
+            if (streamWidth <= 0 || streamHeight <= 0)
+                continue;
             if (!hasVideo) {
                 hasVideo = true;
-                info.width = stream.value(QStringLiteral("width")).toInt();
-                info.height = stream.value(QStringLiteral("height")).toInt();
-                if (info.width < 0)
-                    info.width = 0;
-                if (info.height < 0)
-                    info.height = 0;
+                info.width = streamWidth;
+                info.height = streamHeight;
             }
         } else if (type == QStringLiteral("audio")) {
             hasAudio = true;
