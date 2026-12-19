@@ -111,8 +111,8 @@
 - Produces: `struct AppSettings { QString ffmpegPath; QString theme = "dark"; }; AppSettings loadSettings(); void saveSettings(const AppSettings&);`
 - Produces: `QStringList supportedShellExtensions(); class ShellIntegration { public: virtual ~ShellIntegration()=default; virtual bool isSupported() const=0; virtual bool isEnabled(const QString& exePath) const=0; virtual bool enable(const QString& exePath, QString* error=nullptr)=0; virtual bool disable(QString* error=nullptr)=0; virtual QString backendName() const=0; }; std::unique_ptr<ShellIntegration> createShellIntegration();`
 - Реализация: реестр через `QSettings(QString("HKEY_CURRENT_USER\\Software\\Classes\\SystemFileAssociations"), QSettings::NativeFormat)`; расширения из `supportedShellExtensions()`; для каждого `.ext`: `shell/FFmpegManager` (default «Открыть в FFmpeg Manager», `Icon`, `MultiSelectModel=Document`) и `shell/FFmpegManager/command` (default `"exe" "%1"`). `enable` идемпотентен, `disable` удаляет только ключи `FFmpegManager` и пустые `shell`/ext-ключи; статус `isEnabled` проверяет все расширения. Дополнительно тестируемая функция с произвольным корнем/форматом (`ShellRegistry` с `QSettings*`).
-- [ ] **Step 1:** Тесты на временном INI-хранилище: enable создаёт ключи для всех расширений с корректной командой, isEnabled=true, disable всё удаляет, isEnabled=false; повторный enable идемпотентен. `loadSettings`/`saveSettings` круглятся через временный INI (передавая `QSettings*`).
-- [ ] **Step 2:** Реализовать; тесты зелёные; коммит `feat: add settings and windows explorer context menu integration`.
+- [x] **Step 1:** Тесты на временном INI-хранилище: enable создаёт ключи для всех расширений с корректной командой, isEnabled=true, disable всё удаляет, isEnabled=false; повторный enable идемпотентен. `loadSettings`/`saveSettings` круглятся через временный INI (передавая `QSettings*`).
+- [x] **Step 2:** Реализовать; тесты зелёные; коммит `feat: add settings and windows explorer context menu integration`.
 
 ### Task 6: Интерфейс (темы, MainWindow, ActionForm, ProgressPanel, диалоги) и приложение
 

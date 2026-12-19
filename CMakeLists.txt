@@ -32,6 +32,11 @@ add_library(ffmpeg_core STATIC
     src/core/JobPlanner.cpp
     src/core/JobRunner.h
     src/core/JobRunner.cpp
+    src/core/AppSettings.h
+    src/core/AppSettings.cpp
+    src/platform/ShellIntegration.h
+    src/platform/ShellIntegration.cpp
+    src/platform/WindowsShellIntegration.cpp
 )
 target_include_directories(ffmpeg_core PUBLIC src)
 target_link_libraries(ffmpeg_core PUBLIC Qt6::Core Qt6::Network)
