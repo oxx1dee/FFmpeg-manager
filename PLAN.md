@@ -128,11 +128,11 @@
 
 **Files:**
 - Create: `scripts/build.ps1`, `scripts/package.ps1`, `packaging/installer.iss`, `README.md`
-- [ ] **Step 1:** Release-сборка, тесты, `windeployqt` (+ MinGW runtime DLL), портативный zip, запуск портативного exe на этой машине.
-- [ ] **Step 2:** Установить Inno Setup (`winget install JRSoftware.InnoSetup`), собрать `packaging/installer.iss` (per-user, `{autopf}\FFmpegManager`, ярлык, задача `contextmenu`, `[Run]` `--install-shell`, `[UninstallRun]` `--uninstall-shell`), получить `dist/FFmpegManager-0.1.0-win64-setup.exe`.
-- [ ] **Step 3:** Проверить установку/удаление в тихом режиме, наличие ярлыка и ключей реестра после установки и их отсутствие после удаления; проверить портативный запуск.
-- [ ] **Step 4:** Замерить холодный запуск и память в покое на этой машине; записать цифры в README/отчёт; проверить сценарий `icon.jpg`→`icon.png` 64×64, пакет, клавиатурные сокращения, темы, настройки.
-- [ ] **Step 5:** README (возможности, установка, клавиатура, ручной режим, ограничения, сборка); обновить SPEC.md/PLAN.md (отметки, факты); коммит `chore: add packaging, installer and docs`.
+- [x] **Step 1:** Release-сборка, тесты, `windeployqt` (+ MinGW runtime DLL), портативный zip, запуск портативного exe на этой машине.
+- [x] **Step 2:** Установить Inno Setup (`winget install JRSoftware.InnoSetup`), собрать `packaging/installer.iss` (per-user, `{autopf}\FFmpegManager`, ярлык, задача `contextmenu`, `[Run]` `--install-shell`, `[UninstallRun]` `--uninstall-shell`), получить `dist/FFmpegManager-0.1.0-win64-setup.exe`.
+- [x] **Step 3:** Проверить установку/удаление в тихом режиме, наличие ярлыка и ключей реестра после установки и их отсутствие после удаления; проверить портативный запуск.
+- [x] **Step 4:** Замерить холодный запуск и память в покое на этой машине; записать цифры в README/отчёт; проверить сценарий `icon.jpg`→`icon.png` 64×64, пакет, клавиатурные сокращения, темы, настройки.
+- [x] **Step 5:** README (возможности, установка, клавиатура, ручной режим, ограничения, сборка); обновить SPEC.md/PLAN.md (отметки, факты); коммит `chore: add packaging, installer and docs`.
 
 ### Task 8: Финальная проверка и ревью
 
