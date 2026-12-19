@@ -41,10 +41,32 @@ add_library(ffmpeg_core STATIC
 target_include_directories(ffmpeg_core PUBLIC src)
 target_link_libraries(ffmpeg_core PUBLIC Qt6::Core Qt6::Network)
 
+add_library(ffmpeg_ui STATIC
+    src/ui/Theme.h
+    src/ui/Theme.cpp
+    src/ui/ActionForm.h
+    src/ui/ActionForm.cpp
+    src/ui/ProgressPanel.h
+    src/ui/ProgressPanel.cpp
+    src/ui/SettingsDialog.h
+    src/ui/SettingsDialog.cpp
+    src/ui/MainWindow.h
+    src/ui/MainWindow.cpp
+)
+target_link_libraries(ffmpeg_ui PUBLIC ffmpeg_core Qt6::Widgets)
+
+add_library(ffmpeg_app STATIC
+    src/app/SingleInstance.h
+    src/app/SingleInstance.cpp
+    src/app/AppController.h
+    src/app/AppController.cpp
+)
+target_link_libraries(ffmpeg_app PUBLIC ffmpeg_ui)
+
 add_executable(ffmpeg-manager WIN32
     src/main.cpp
 )
-target_link_libraries(ffmpeg-manager PRIVATE ffmpeg_core Qt6::Widgets)
+target_link_libraries(ffmpeg-manager PRIVATE ffmpeg_app)
 
 include(CTest)
 if(BUILD_TESTING)

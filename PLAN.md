@@ -119,10 +119,10 @@
 **Files:**
 - Create: `src/ui/Theme.h/.cpp`, `src/ui/ActionForm.h/.cpp`, `src/ui/ProgressPanel.h/.cpp`, `src/ui/SettingsDialog.h/.cpp`, `src/ui/MainWindow.h/.cpp`, `src/app/SingleInstance.h/.cpp`, `src/app/AppController.h/.cpp`, `src/main.cpp`
 - Test: `tests/test_gui.cpp` (где возможно, offscreen с реальным ffmpeg)
-- [ ] **Step 1:** Реализовать тему (`applyTheme(QApplication&, bool dark)`), `ActionForm` (динамические поля, `values()`, `validate(QString* error)`, `setEnabled`, сигналы изменений, FilePath с «Обзор…»), `ProgressPanel` (строки по числу файлов, статусы, прогресс, сворачивание, кнопки отмена/открыть/подробнее, сигналы), `SettingsDialog` (ffmpeg путь + обзор + проверка, тема, чекбокс контекстного меню), `MainWindow` (весь сценарий из SPEC.md §6–§7, drag&drop, вставка из буфера, `QStackedWidget` действия/форма, вывод, запуск через `JobRunner`, горячие клавиши, справка F1, открытие папки, подробности ошибки).
-- [ ] **Step 2:** Реализовать `SingleInstance` (`QLocalServer`/`QLocalSocket`, UTF-8 строки путей, показ окна при пустом сообщении), `main.cpp` (флаги `--install-shell`, `--uninstall-shell`, файлы из argv, один экземпляр), `AppController` для связи.
-- [ ] **Step 3:** Собрать, запустить GUI-тест (offscreen: клавиатурный сценарий `icon.jpg` → фильтр `png` → Enter → поля 64×64 → Ctrl+Enter → ожидание `batchFinished` → проверка `icon.png` 64×64; переключение темы; применимость ручного режима к битому файлу) и ручной smoke-запуск.
-- [ ] **Step 4:** Коммит `feat: build qt widgets interface and app wiring`.
+- [x] **Step 1:** Реализовать тему (`applyTheme(QApplication&, bool dark)`), `ActionForm` (динамические поля, `values()`, `validate(QString* error)`, `setEnabled`, сигналы изменений, FilePath с «Обзор…»), `ProgressPanel` (строки по числу файлов, статусы, прогресс, сворачивание, кнопки отмена/открыть/подробнее, сигналы), `SettingsDialog` (ffmpeg путь + обзор + проверка, тема, чекбокс контекстного меню), `MainWindow` (весь сценарий из SPEC.md §6–§7, drag&drop, вставка из буфера, `QStackedWidget` действия/форма, вывод, запуск через `JobRunner`, горячие клавиши, справка F1, открытие папки, подробности ошибки).
+- [x] **Step 2:** Реализовать `SingleInstance` (`QLocalServer`/`QLocalSocket`, UTF-8 строки путей, показ окна при пустом сообщении), `main.cpp` (флаги `--install-shell`, `--uninstall-shell`, файлы из argv, один экземпляр), `AppController` для связи.
+- [x] **Step 3:** Собрать, запустить GUI-тест (offscreen: клавиатурный сценарий `icon.jpg` → фильтр `png` → Enter → поля 64×64 → Ctrl+Enter → ожидание `batchFinished` → проверка `icon.png` 64×64; переключение темы; применимость ручного режима к битому файлу) и ручной smoke-запуск.
+- [x] **Step 4:** Коммит `feat: build qt widgets interface and app wiring`.
 
 ### Task 7: Сборка поставки, установщик, проверка и документация
 

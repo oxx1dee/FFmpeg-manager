@@ -10,3 +10,8 @@ add_ffmpeg_test(test_media test_media.cpp)
 add_ffmpeg_test(test_operations test_operations.cpp)
 add_ffmpeg_test(test_runner test_runner.cpp)
 add_ffmpeg_test(test_shell test_shell.cpp)
+
+add_executable(test_gui test_gui.cpp)
+target_link_libraries(test_gui PRIVATE ffmpeg_app Qt6::Test)
+add_test(NAME test_gui COMMAND test_gui)
+set_tests_properties(test_gui PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
