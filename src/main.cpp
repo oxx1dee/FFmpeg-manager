@@ -32,7 +32,7 @@ int main(int argc, char* argv[])
     QApplication app(argc, argv);
     QCoreApplication::setOrganizationName(QStringLiteral("FFmpegManager"));
     QCoreApplication::setApplicationName(QStringLiteral("FFmpegManager"));
-    QCoreApplication::setApplicationVersion(QStringLiteral("0.2.0"));
+    QCoreApplication::setApplicationVersion(QStringLiteral("0.3.0"));
 
     const QStringList arguments = QCoreApplication::arguments();
     bool installShell = false;

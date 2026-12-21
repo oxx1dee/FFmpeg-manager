@@ -5,7 +5,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$version = '0.2.0'
+$version = '0.3.0'
 $packageName = "FFmpegManager-$version-win64"
 $qtRoot = if ($env:QT_ROOT) { $env:QT_ROOT } else { 'C:\Qt\6.8.3\mingw_64' }
 $mingwBin = if ($env:MINGW_BIN) { $env:MINGW_BIN } else { 'C:\Qt\Tools\mingw1310_64\bin' }
@@ -23,8 +23,9 @@ $builtExe = Join-Path $root 'build\ffmpeg-manager.exe'
 if (-not (Test-Path $builtExe)) { throw "Built executable not found: $builtExe" }
 
 $distDir = Join-Path $root 'dist'
-$stageDir = Join-Path $distDir $packageName
-New-Item -ItemType Directory -Force -Path $distDir | Out-Null
+$versionDir = Join-Path $distDir $version
+$stageDir = Join-Path $versionDir $packageName
+New-Item -ItemType Directory -Force -Path $versionDir | Out-Null
 if (Test-Path $stageDir) { Remove-Item -LiteralPath $stageDir -Recurse -Force }
 New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
 
@@ -50,7 +51,7 @@ foreach ($required in @('Qt6Core.dll', 'Qt6Gui.dll', 'Qt6Widgets.dll', 'Qt6Netwo
 
 Copy-Item -LiteralPath (Join-Path $root 'packaging\README.txt') -Destination (Join-Path $stageDir 'README.txt') -Force
 
-$zipPath = Join-Path $distDir "$packageName-portable.zip"
+$zipPath = Join-Path $versionDir "$packageName-portable.zip"
 if (Test-Path $zipPath) { Remove-Item -LiteralPath $zipPath -Force }
 Compress-Archive -Path $stageDir -DestinationPath $zipPath -CompressionLevel Optimal
 
@@ -65,7 +66,7 @@ if (-not $iscc) {
     throw 'Inno Setup 6 (ISCC.exe) not found. Install it with: winget install --id JRSoftware.InnoSetup -e'
 }
 
-$setupPath = Join-Path $distDir "$packageName-setup.exe"
+$setupPath = Join-Path $versionDir "$packageName-setup.exe"
 if (Test-Path $setupPath) { Remove-Item -LiteralPath $setupPath -Force }
 & $iscc (Join-Path $root 'packaging\installer.iss')
 if ($LASTEXITCODE -ne 0) { throw "ISCC failed with exit code $LASTEXITCODE" }

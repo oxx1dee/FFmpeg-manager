@@ -151,3 +151,10 @@
 - [x] **Step 1:** Перенести разработку в локальную ветку `main` (коммиты 0.1.0 и компактных полей), удалить локальную `feat/ffmpeg-manager-mvp`; remote не трогать (push запрещён).
 - [x] **Step 2:** Присвоить текущему состоянию версию 0.2.0, синхронизировать CMake, приложение, упаковку, установщик и README; добавить `CHANGELOG.md` и правила версионирования в `SPEC.md` §17.
 - [x] **Step 3:** Пересобрать `scripts/build.ps1` и `scripts/package.ps1`, проверить установщик/портативную сборку 0.2.0, обновить факты в §16, коммит `chore: release 0.2.0`.
+
+### Task 11: Визуальная обрезка изображений и версия 0.3.0
+
+- [x] **Step 1:** Режимы обрезки в ядре: `resolveCropRect` для `pixels`/`manual`/`relative` (независимые доли краёв, округление, пределы 0..16384/1..16384), `resolveCrop`/`buildImageCropArgs` через общий хелпер, `relative` в каталоге; тесты `test_operations`/`test_runner` (`relativeCropBatch`), коммит `feat: add relative crop modes to core`.
+- [x] **Step 2:** Виджет `ui::CropEditor` (превью, затемнение, 8 ручек, сетка третей, пропорции, мышь/клавиатура, курсоры, ошибки) и `loadCropPreviewImage` (Qt с проверкой размеров, ffmpeg-резерв с таймаутом, масштаб до 1600 px); тесты `test_gui`, коммит `feat: add crop editor widget and preview loader`.
+- [x] **Step 3:** Интеграция в `ActionForm`: селектор `field_cropMode` и подсказка, визуальный и ручной блоки, ленивая загрузка превью, перенос рамки между режимами, `values()`/`validate()`/предпросмотр команды, фокус и `Tab`-порядок; тесты `test_gui` (`cropSingleVisualModesAndRun`, `cropBatchModesAndRelativeRun`, `cropPreviewUnavailableManualFallback`), коммит `feat: add visual crop modes to action form`.
+- [x] **Step 4:** Версия 0.3.0 во всех местах синхронизации; упаковка в `dist/0.3.0/` без переноса старых артефактов; обновить `README.md`, `SPEC.md`, `CHANGELOG.md`, `PLAN.md`; полная сборка/ctest 6/6, упаковка, проверка установки/удаления и портативного запуска; факты в `SPEC.md` §16, коммит `chore: release 0.3.0`.

@@ -1,8 +1,8 @@
 #define MyAppName "FFmpeg Manager"
-#define MyAppVersion "0.2.0"
+#define MyAppVersion "0.3.0"
 #define MyAppPublisher "FFmpeg Manager"
 #define MyAppExeName "ffmpeg-manager.exe"
-#define PackageDir "..\dist\FFmpegManager-0.2.0-win64"
+#define PackageDir "..\dist\0.3.0\FFmpegManager-0.3.0-win64"
 
 [Setup]
 AppId={{8C0D4E7B-6B2A-4E6B-9F1B-7A4F3C2D9E11}
@@ -16,8 +16,8 @@ DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
-OutputDir=..\dist
-OutputBaseFilename=FFmpegManager-0.2.0-win64-setup
+OutputDir=..\dist\0.3.0
+OutputBaseFilename=FFmpegManager-0.3.0-win64-setup
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
