@@ -10,6 +10,7 @@
 
 class QCheckBox;
 class QComboBox;
+class QFormLayout;
 class QLabel;
 class QLineEdit;
 class QPlainTextEdit;
@@ -17,6 +18,8 @@ class QPushButton;
 class QVBoxLayout;
 
 namespace ui {
+
+class CropEditor;
 
 class ActionForm : public QWidget {
     Q_OBJECT
@@ -59,9 +62,27 @@ private:
         QPlainTextEdit* textEdit = nullptr;
         QComboBox* combo = nullptr;
         QCheckBox* check = nullptr;
+        bool cropManual = false;
     };
 
     void rebuildFields();
+    void addFieldRows(QFormLayout* form, QWidget* host, const QList<core::FieldSpec>& fields,
+                      bool cropManual);
+    void buildCropFields(QWidget* host);
+    void setupTabOrder();
+    bool isImageCrop() const;
+    bool isCropVisualMode() const;
+    QLineEdit* lineEditForField(const QString& key) const;
+    void ensureCropPreviewLoaded();
+    void updateCropModeUi(bool ensurePreview);
+    void updateCropPreviewLabel();
+    void updateCropInfoLabel();
+    void copyEditorFrameToManualFields();
+    void applyManualFieldsToEditor();
+    void onCropModeChanged(int index);
+    void onCropAspectChanged(int index);
+    void onCropResetClicked();
+    void onCropEdited();
     void applyBusyState();
     void onFieldEdited();
     void browseForOutputDir();
@@ -82,6 +103,20 @@ private:
     QList<FieldEntry> m_entries;
     bool m_busy = false;
     bool m_statusIsError = false;
+    QString m_cropMode;
+    bool m_cropPreviewLoaded = false;
+    bool m_cropPreviewAvailable = false;
+    bool m_updatingCropMode = false;
+    QString m_cropPreviewError;
+    QComboBox* m_cropModeCombo = nullptr;
+    QLabel* m_cropModeHint = nullptr;
+    QWidget* m_cropVisualFields = nullptr;
+    QLabel* m_cropPreviewLabel = nullptr;
+    CropEditor* m_cropEditor = nullptr;
+    QComboBox* m_cropAspectCombo = nullptr;
+    QPushButton* m_cropResetButton = nullptr;
+    QLabel* m_cropInfoLabel = nullptr;
+    QWidget* m_cropManualFields = nullptr;
 
     QVBoxLayout* m_rootLayout = nullptr;
     QLabel* m_titleLabel = nullptr;

@@ -3,6 +3,7 @@
 #include "core/JobPlanner.h"
 #include "core/OutputNaming.h"
 #include "core/TimeUtils.h"
+#include "ui/CropEditor.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -20,6 +21,7 @@
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QResizeEvent>
+#include <QSignalBlocker>
 #include <QStringList>
 #include <QStyle>
 #include <QVBoxLayout>
@@ -33,6 +35,14 @@ constexpr int kCompactSizeFieldWidth = 104;
 QString labelWithSuffix(const core::FieldSpec& spec)
 {
     return spec.suffix.isEmpty() ? spec.label : spec.label + QStringLiteral(", ") + spec.suffix;
+}
+
+QString trimmedPercent(double value)
+{
+    QString text = QString::number(value, 'f', 1);
+    if (text.endsWith(QStringLiteral(".0")))
+        text.chop(2);
+    return text;
 }
 
 void repolish(QWidget* widget)
@@ -184,6 +194,19 @@ void ActionForm::setOperation(const core::Operation& operation, const QList<core
 void ActionForm::rebuildFields()
 {
     m_entries.clear();
+    m_cropMode.clear();
+    m_cropModeCombo = nullptr;
+    m_cropModeHint = nullptr;
+    m_cropVisualFields = nullptr;
+    m_cropPreviewLabel = nullptr;
+    m_cropEditor = nullptr;
+    m_cropAspectCombo = nullptr;
+    m_cropResetButton = nullptr;
+    m_cropInfoLabel = nullptr;
+    m_cropManualFields = nullptr;
+    m_cropPreviewLoaded = false;
+    m_cropPreviewAvailable = false;
+    m_cropPreviewError.clear();
     while (QLayoutItem* item = m_fieldsSlot->takeAt(0)) {
         if (QWidget* widget = item->widget())
             delete widget;
@@ -193,16 +216,30 @@ void ActionForm::rebuildFields()
         return;
 
     auto* host = new QWidget(this);
-    auto* form = new QFormLayout(host);
-    form->setContentsMargins(0, 0, 0, 0);
-    form->setHorizontalSpacing(12);
-    form->setVerticalSpacing(4);
-    form->setLabelAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+    if (isImageCrop()) {
+        buildCropFields(host);
+    } else {
+        auto* form = new QFormLayout(host);
+        form->setContentsMargins(0, 0, 0, 0);
+        form->setHorizontalSpacing(12);
+        form->setVerticalSpacing(4);
+        form->setLabelAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+        addFieldRows(form, host, m_operation.fields, false);
+    }
 
-    for (int fieldIndex = 0; fieldIndex < m_operation.fields.size(); ++fieldIndex) {
-        const core::FieldSpec& spec = m_operation.fields.at(fieldIndex);
-        if (spec.key == QStringLiteral("width") && fieldIndex + 1 < m_operation.fields.size()) {
-            const core::FieldSpec& heightSpec = m_operation.fields.at(fieldIndex + 1);
+    m_fieldsSlot->addWidget(host);
+    if (isImageCrop())
+        setupTabOrder();
+    applyBusyState();
+}
+
+void ActionForm::addFieldRows(QFormLayout* form, QWidget* host, const QList<core::FieldSpec>& fields,
+                              bool cropManual)
+{
+    for (int fieldIndex = 0; fieldIndex < fields.size(); ++fieldIndex) {
+        const core::FieldSpec& spec = fields.at(fieldIndex);
+        if (spec.key == QStringLiteral("width") && fieldIndex + 1 < fields.size()) {
+            const core::FieldSpec& heightSpec = fields.at(fieldIndex + 1);
             if (heightSpec.key == QStringLiteral("height") && spec.kind == core::FieldKind::Int
                 && heightSpec.kind == core::FieldKind::Int) {
                 auto* pair = new QWidget(host);
@@ -242,11 +279,13 @@ void ActionForm::rebuildFields()
                 widthEntry.spec = spec;
                 widthEntry.lineEdit = widthEdit;
                 widthEntry.container = widthEdit;
+                widthEntry.cropManual = cropManual;
                 m_entries.append(widthEntry);
                 FieldEntry heightEntry;
                 heightEntry.spec = heightSpec;
                 heightEntry.lineEdit = heightEdit;
                 heightEntry.container = heightEdit;
+                heightEntry.cropManual = cropManual;
                 m_entries.append(heightEntry);
 
                 form->addRow(widthLabel, pair);
@@ -269,6 +308,7 @@ void ActionForm::rebuildFields()
 
         FieldEntry entry;
         entry.spec = spec;
+        entry.cropManual = cropManual;
 
         QWidget* focusWidget = nullptr;
         QString labelText = labelWithSuffix(spec);
@@ -388,15 +428,453 @@ void ActionForm::rebuildFields()
         }
         m_entries.append(entry);
     }
+}
 
-    m_fieldsSlot->addWidget(host);
-    applyBusyState();
+bool ActionForm::isImageCrop() const
+{
+    return m_operation.id == QStringLiteral("image_crop");
+}
+
+bool ActionForm::isCropVisualMode() const
+{
+    return m_cropMode == QStringLiteral("pixels") || m_cropMode == QStringLiteral("relative");
+}
+
+QLineEdit* ActionForm::lineEditForField(const QString& key) const
+{
+    for (const FieldEntry& entry : m_entries) {
+        if (entry.spec.key == key)
+            return entry.lineEdit;
+    }
+    return nullptr;
+}
+
+void ActionForm::buildCropFields(QWidget* host)
+{
+    auto* layout = new QVBoxLayout(host);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(6);
+
+    auto* modeForm = new QFormLayout();
+    modeForm->setContentsMargins(0, 0, 0, 0);
+    modeForm->setHorizontalSpacing(12);
+    modeForm->setVerticalSpacing(4);
+    modeForm->setLabelAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+
+    m_cropModeCombo = new QComboBox(host);
+    m_cropModeCombo->setObjectName(QStringLiteral("field_cropMode"));
+    if (isSingleFile()) {
+        m_cropModeCombo->addItem(QStringLiteral("Рамка на превью"), QStringLiteral("pixels"));
+        m_cropModeCombo->addItem(QStringLiteral("Ручной ввод (пиксели)"), QStringLiteral("manual"));
+        m_cropModeCombo->setCurrentIndex(0);
+        m_cropMode = QStringLiteral("pixels");
+    } else {
+        m_cropModeCombo->addItem(QStringLiteral("Рамка: одинаковые пиксели"), QStringLiteral("pixels"));
+        m_cropModeCombo->addItem(QStringLiteral("Рамка: пропорционально"), QStringLiteral("relative"));
+        m_cropModeCombo->addItem(QStringLiteral("Ручной ввод (пиксели)"), QStringLiteral("manual"));
+        m_cropModeCombo->setCurrentIndex(2);
+        m_cropMode = QStringLiteral("manual");
+    }
+    m_cropModeCombo->setToolTip(QStringLiteral("Способ задания области обрезки."));
+    m_cropModeCombo->installEventFilter(this);
+    connect(m_cropModeCombo, &QComboBox::currentIndexChanged, this, &ActionForm::onCropModeChanged);
+    modeForm->addRow(QStringLiteral("Способ обрезки"), m_cropModeCombo);
+
+    m_cropModeHint = new QLabel(host);
+    m_cropModeHint->setObjectName(QStringLiteral("cropModeHint"));
+    m_cropModeHint->setProperty("muted", true);
+    m_cropModeHint->setWordWrap(true);
+    modeForm->addRow(QString(), m_cropModeHint);
+    layout->addLayout(modeForm);
+
+    m_cropVisualFields = new QWidget(host);
+    m_cropVisualFields->setObjectName(QStringLiteral("cropVisualFields"));
+    auto* visualLayout = new QVBoxLayout(m_cropVisualFields);
+    visualLayout->setContentsMargins(0, 0, 0, 0);
+    visualLayout->setSpacing(4);
+
+    m_cropPreviewLabel = new QLabel(m_cropVisualFields);
+    m_cropPreviewLabel->setObjectName(QStringLiteral("cropPreviewLabel"));
+    m_cropPreviewLabel->setWordWrap(true);
+    visualLayout->addWidget(m_cropPreviewLabel);
+
+    m_cropEditor = new CropEditor(m_cropVisualFields);
+    m_cropEditor->installEventFilter(this);
+    connect(m_cropEditor, &CropEditor::cropRectChanged, this, &ActionForm::onCropEdited);
+    visualLayout->addWidget(m_cropEditor);
+
+    auto* aspectRow = new QHBoxLayout();
+    aspectRow->setContentsMargins(0, 0, 0, 0);
+    aspectRow->setSpacing(6);
+    auto* aspectLabel = new QLabel(QStringLiteral("Пропорции"), m_cropVisualFields);
+    m_cropAspectCombo = new QComboBox(m_cropVisualFields);
+    m_cropAspectCombo->setObjectName(QStringLiteral("cropAspectCombo"));
+    m_cropAspectCombo->addItems({QStringLiteral("Свободно"), QStringLiteral("Исходное"),
+                                 QStringLiteral("1:1"), QStringLiteral("4:3"), QStringLiteral("3:2"),
+                                 QStringLiteral("16:9"), QStringLiteral("9:16")});
+    m_cropAspectCombo->setCurrentIndex(0);
+    m_cropAspectCombo->setToolTip(QStringLiteral("Пропорции рамки обрезки."));
+    m_cropAspectCombo->installEventFilter(this);
+    aspectLabel->setBuddy(m_cropAspectCombo);
+    connect(m_cropAspectCombo, &QComboBox::currentIndexChanged, this, &ActionForm::onCropAspectChanged);
+    aspectRow->addWidget(aspectLabel);
+    aspectRow->addWidget(m_cropAspectCombo);
+    aspectRow->addStretch(1);
+
+    m_cropResetButton = new QPushButton(QStringLiteral("Сбросить"), m_cropVisualFields);
+    m_cropResetButton->setObjectName(QStringLiteral("cropResetButton"));
+    m_cropResetButton->setToolTip(QStringLiteral("Вернуть всю картинку и свободные пропорции."));
+    m_cropResetButton->setAutoDefault(false);
+    m_cropResetButton->installEventFilter(this);
+    connect(m_cropResetButton, &QPushButton::clicked, this, &ActionForm::onCropResetClicked);
+    aspectRow->addWidget(m_cropResetButton);
+    visualLayout->addLayout(aspectRow);
+
+    m_cropInfoLabel = new QLabel(m_cropVisualFields);
+    m_cropInfoLabel->setObjectName(QStringLiteral("cropInfoLabel"));
+    m_cropInfoLabel->setWordWrap(true);
+    visualLayout->addWidget(m_cropInfoLabel);
+    layout->addWidget(m_cropVisualFields);
+
+    m_cropManualFields = new QWidget(host);
+    m_cropManualFields->setObjectName(QStringLiteral("cropManualFields"));
+    auto* manualForm = new QFormLayout(m_cropManualFields);
+    manualForm->setContentsMargins(0, 0, 0, 0);
+    manualForm->setHorizontalSpacing(12);
+    manualForm->setVerticalSpacing(4);
+    manualForm->setLabelAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+    addFieldRows(manualForm, m_cropManualFields, m_operation.fields, true);
+    layout->addWidget(m_cropManualFields);
+
+    const bool previousUpdating = m_updatingCropMode;
+    m_updatingCropMode = true;
+    updateCropModeUi(true);
+    m_updatingCropMode = previousUpdating;
+}
+
+void ActionForm::setupTabOrder()
+{
+    QList<QWidget*> order;
+    order << m_outputResetButton << m_outputBrowseButton;
+    if (isImageCrop() && m_cropModeCombo) {
+        order << m_cropModeCombo << m_cropEditor << m_cropAspectCombo << m_cropResetButton;
+        for (const FieldEntry& entry : m_entries) {
+            if (entry.cropManual && entry.lineEdit)
+                order << entry.lineEdit;
+        }
+    } else {
+        for (const FieldEntry& entry : m_entries) {
+            QWidget* target = nullptr;
+            if (entry.textEdit)
+                target = entry.textEdit;
+            else if (entry.lineEdit)
+                target = entry.lineEdit;
+            else if (entry.combo)
+                target = entry.combo;
+            else if (entry.check)
+                target = entry.check;
+            else if (entry.container)
+                target = entry.container;
+            if (target)
+                order << target;
+        }
+    }
+    order << m_resultNameEdit << m_backButton << m_submitButton;
+    QList<QWidget*> valid;
+    for (QWidget* widget : order) {
+        if (widget)
+            valid.append(widget);
+    }
+    for (int i = 1; i < valid.size(); ++i)
+        QWidget::setTabOrder(valid.at(i - 1), valid.at(i));
+}
+
+void ActionForm::updateCropModeUi(bool ensurePreview)
+{
+    if (!isImageCrop() || !m_cropVisualFields || !m_cropManualFields)
+        return;
+    const bool visual = isCropVisualMode();
+    m_cropVisualFields->setVisible(visual);
+    m_cropManualFields->setVisible(!visual);
+    if (m_cropModeHint) {
+        QString hint;
+        if (m_cropMode == QStringLiteral("relative")) {
+            hint = QStringLiteral(
+                "Рамка задаётся пропорционально каждому файлу: доли краёв пересчитываются по его размерам.");
+        } else if (m_cropMode == QStringLiteral("manual")) {
+            hint = QStringLiteral("Ручной ввод: ширина, высота и отступы X/Y в пикселях.");
+        } else if (m_files.size() > 1) {
+            hint = QStringLiteral("Рамка: одинаковые пиксели для всех файлов; меньшие файлы могут получить "
+                                  "ошибку, если область не помещается.");
+        } else {
+            hint = QStringLiteral("Перетащите рамку или её ручки на превью; стрелки двигают рамку на 1 px, "
+                                  "Shift+стрелки меняют размер.");
+        }
+        m_cropModeHint->setText(hint);
+    }
+    if (!visual)
+        return;
+    if (ensurePreview)
+        ensureCropPreviewLoaded();
+    updateCropPreviewLabel();
+    updateCropInfoLabel();
+}
+
+void ActionForm::ensureCropPreviewLoaded()
+{
+    if (!isImageCrop() || m_cropPreviewLoaded || !m_cropEditor)
+        return;
+    m_cropPreviewLoaded = true;
+    m_cropPreviewAvailable = false;
+    m_cropPreviewError.clear();
+    if (m_files.isEmpty()) {
+        m_cropPreviewError = QStringLiteral("Файл для превью не выбран.");
+    } else {
+        const core::MediaInfo& first = m_files.first();
+        if (first.width <= 0 || first.height <= 0) {
+            m_cropPreviewError = QStringLiteral("Не удалось определить размеры изображения для превью.");
+        } else {
+            QString error;
+            const QImage image =
+                loadCropPreviewImage(first.path, m_ffmpegPath, QSize(first.width, first.height), &error);
+            if (image.isNull()) {
+                m_cropPreviewError =
+                    error.isEmpty() ? QStringLiteral("Не удалось загрузить превью изображения.") : error;
+            } else {
+                m_cropEditor->setPreview(image, QSize(first.width, first.height));
+                m_cropPreviewAvailable = true;
+                if (m_cropAspectCombo) {
+                    const QSignalBlocker blocker(m_cropAspectCombo);
+                    m_cropAspectCombo->setCurrentIndex(0);
+                }
+            }
+        }
+    }
+    if (!m_cropPreviewAvailable)
+        m_cropEditor->setError(m_cropPreviewError);
+}
+
+void ActionForm::updateCropPreviewLabel()
+{
+    if (!m_cropPreviewLabel)
+        return;
+    if (!m_cropPreviewAvailable) {
+        if (!isCropVisualMode())
+            return;
+        m_cropPreviewLabel->setText(m_cropPreviewError.isEmpty() ? QStringLiteral("Превью недоступно.")
+                                                                 : m_cropPreviewError);
+        return;
+    }
+    if (m_files.isEmpty()) {
+        m_cropPreviewLabel->clear();
+        return;
+    }
+    const core::MediaInfo& first = m_files.first();
+    const QString name = QFileInfo(first.path).fileName();
+    const QString suffix = m_files.size() > 1 ? QStringLiteral(" (первый файл)") : QString();
+    m_cropPreviewLabel->setText(QStringLiteral("Превью: %1%2 · %3×%4 px")
+                                    .arg(name, suffix)
+                                    .arg(first.width)
+                                    .arg(first.height));
+}
+
+void ActionForm::updateCropInfoLabel()
+{
+    if (!m_cropInfoLabel)
+        return;
+    if (!isCropVisualMode() || !m_cropPreviewAvailable || !m_cropEditor || !m_cropEditor->hasPreview()
+        || m_cropEditor->cropRect().isEmpty() || m_files.isEmpty()) {
+        m_cropInfoLabel->clear();
+        return;
+    }
+    const QRect rect = m_cropEditor->cropRect();
+    QString text = QStringLiteral("%1×%2 px · X %3, Y %4")
+                       .arg(rect.width())
+                       .arg(rect.height())
+                       .arg(rect.x())
+                       .arg(rect.y());
+    const core::MediaInfo& first = m_files.first();
+    if (m_cropMode == QStringLiteral("relative") && first.width > 0 && first.height > 0) {
+        text += QStringLiteral(" · %1% × %2% · X %3%, Y %4%")
+                    .arg(trimmedPercent(100.0 * rect.width() / first.width))
+                    .arg(trimmedPercent(100.0 * rect.height() / first.height))
+                    .arg(trimmedPercent(100.0 * rect.x() / first.width))
+                    .arg(trimmedPercent(100.0 * rect.y() / first.height));
+    }
+    m_cropInfoLabel->setText(text);
+}
+
+void ActionForm::copyEditorFrameToManualFields()
+{
+    if (!m_cropEditor || !m_cropEditor->hasPreview())
+        return;
+    const QRect rect = m_cropEditor->cropRect();
+    if (rect.isEmpty())
+        return;
+    auto setField = [this](const QString& key, int value) {
+        if (QLineEdit* edit = lineEditForField(key))
+            edit->setText(QString::number(value));
+    };
+    setField(QStringLiteral("width"), rect.width());
+    setField(QStringLiteral("height"), rect.height());
+    setField(QStringLiteral("x"), rect.x());
+    setField(QStringLiteral("y"), rect.y());
+}
+
+void ActionForm::applyManualFieldsToEditor()
+{
+    if (!m_cropEditor || !m_cropEditor->hasPreview() || m_files.isEmpty())
+        return;
+    const core::MediaInfo& first = m_files.first();
+    if (first.width <= 0 || first.height <= 0)
+        return;
+    auto readField = [this](const QString& key, bool allowEmpty, int fallback, int* out) {
+        QLineEdit* edit = lineEditForField(key);
+        if (!edit)
+            return false;
+        const QString raw = edit->text().trimmed();
+        if (raw.isEmpty()) {
+            if (!allowEmpty)
+                return false;
+            *out = fallback;
+            return true;
+        }
+        bool ok = false;
+        const int value = raw.toInt(&ok);
+        if (!ok)
+            return false;
+        *out = value;
+        return true;
+    };
+    int width = 0;
+    int height = 0;
+    int x = 0;
+    int y = 0;
+    if (!readField(QStringLiteral("width"), false, 0, &width)
+        || !readField(QStringLiteral("height"), false, 0, &height)
+        || !readField(QStringLiteral("x"), true, 0, &x)
+        || !readField(QStringLiteral("y"), true, 0, &y))
+        return;
+    if (width < 1 || width > 16384 || height < 1 || height > 16384 || x < 0 || x > 16384 || y < 0
+        || y > 16384)
+        return;
+    if (x + width > first.width || y + height > first.height)
+        return;
+    const QSignalBlocker blocker(m_cropEditor);
+    m_cropEditor->setCropRect(QRect(x, y, width, height));
+}
+
+void ActionForm::onCropModeChanged(int index)
+{
+    if (!isImageCrop() || !m_cropModeCombo || m_busy || m_updatingCropMode)
+        return;
+    const QString newMode = m_cropModeCombo->itemData(index).toString();
+    if (newMode.isEmpty() || newMode == m_cropMode)
+        return;
+    const QString oldMode = m_cropMode;
+    const bool oldVisual = oldMode != QStringLiteral("manual");
+    const bool newVisual = newMode != QStringLiteral("manual");
+    m_updatingCropMode = true;
+    m_cropMode = newMode;
+    if (oldVisual && !newVisual)
+        copyEditorFrameToManualFields();
+    updateCropModeUi(newVisual);
+    if (!oldVisual && newVisual)
+        applyManualFieldsToEditor();
+    m_updatingCropMode = false;
+    updateCropPreviewLabel();
+    updateCropInfoLabel();
+    onFieldEdited();
+}
+
+void ActionForm::onCropAspectChanged(int index)
+{
+    if (!isImageCrop() || m_busy || m_updatingCropMode || !m_cropEditor)
+        return;
+    double ratio = 0.0;
+    if (index == 1) {
+        if (!m_files.isEmpty() && m_files.first().width > 0 && m_files.first().height > 0)
+            ratio = double(m_files.first().width) / double(m_files.first().height);
+    } else if (index == 2) {
+        ratio = 1.0;
+    } else if (index == 3) {
+        ratio = 4.0 / 3.0;
+    } else if (index == 4) {
+        ratio = 3.0 / 2.0;
+    } else if (index == 5) {
+        ratio = 16.0 / 9.0;
+    } else if (index == 6) {
+        ratio = 9.0 / 16.0;
+    }
+    {
+        const QSignalBlocker blocker(m_cropEditor);
+        m_cropEditor->setAspectRatio(ratio);
+    }
+    updateCropInfoLabel();
+    onFieldEdited();
+}
+
+void ActionForm::onCropResetClicked()
+{
+    if (!isImageCrop() || m_busy || m_updatingCropMode || !m_cropEditor)
+        return;
+    {
+        const QSignalBlocker blocker(m_cropEditor);
+        m_cropEditor->resetCrop();
+    }
+    if (m_cropAspectCombo) {
+        const QSignalBlocker blocker(m_cropAspectCombo);
+        m_cropAspectCombo->setCurrentIndex(0);
+    }
+    updateCropInfoLabel();
+    onFieldEdited();
+}
+
+void ActionForm::onCropEdited()
+{
+    if (m_busy)
+        return;
+    updateCropInfoLabel();
+    if (m_updatingCropMode)
+        return;
+    onFieldEdited();
 }
 
 QVariantMap ActionForm::values() const
 {
     QVariantMap map;
+    if (isImageCrop()) {
+        map.insert(QStringLiteral("cropMode"), m_cropMode);
+        if (isCropVisualMode()) {
+            if (!m_cropPreviewAvailable || !m_cropEditor || !m_cropEditor->hasPreview())
+                return map;
+            const QRect rect = m_cropEditor->cropRect();
+            if (m_cropMode == QStringLiteral("relative")) {
+                if (m_files.isEmpty())
+                    return map;
+                const core::MediaInfo& first = m_files.first();
+                if (first.width <= 0 || first.height <= 0)
+                    return map;
+                map.insert(QStringLiteral("relLeft"),
+                           QString::number(double(rect.x()) / double(first.width), 'f', 12));
+                map.insert(QStringLiteral("relTop"),
+                           QString::number(double(rect.y()) / double(first.height), 'f', 12));
+                map.insert(QStringLiteral("relRight"),
+                           QString::number(double(rect.x() + rect.width()) / double(first.width), 'f', 12));
+                map.insert(QStringLiteral("relBottom"),
+                           QString::number(double(rect.y() + rect.height()) / double(first.height), 'f', 12));
+            } else {
+                map.insert(QStringLiteral("width"), QString::number(rect.width()));
+                map.insert(QStringLiteral("height"), QString::number(rect.height()));
+                map.insert(QStringLiteral("x"), QString::number(rect.x()));
+                map.insert(QStringLiteral("y"), QString::number(rect.y()));
+            }
+            return map;
+        }
+    }
     for (const FieldEntry& entry : m_entries) {
+        if (isImageCrop() && isCropVisualMode() && entry.cropManual)
+            continue;
         if (entry.check)
             map.insert(entry.spec.key, entry.check->isChecked());
         else if (entry.combo)
@@ -421,8 +899,16 @@ bool ActionForm::validate(QString* error) const
         return fail(QStringLiteral("Действие не выбрано."));
     if (m_files.isEmpty())
         return fail(QStringLiteral("Сначала добавьте файлы."));
+    if (isImageCrop() && isCropVisualMode()
+        && (!m_cropPreviewAvailable || !m_cropEditor || !m_cropEditor->hasPreview())) {
+        const QString detail =
+            m_cropPreviewError.isEmpty() ? QStringLiteral("Превью недоступно.") : m_cropPreviewError;
+        return fail(QStringLiteral("Превью недоступно: %1 Выберите «Ручной ввод (пиксели)».").arg(detail));
+    }
 
     for (const FieldEntry& entry : m_entries) {
+        if (isImageCrop() && isCropVisualMode() && entry.cropManual)
+            continue;
         const core::FieldSpec& spec = entry.spec;
         if (entry.check || entry.combo)
             continue;
@@ -542,6 +1028,12 @@ void ActionForm::applyBusyState()
         if (entry.container)
             entry.container->setEnabled(!m_busy);
     }
+    if (m_cropModeCombo)
+        m_cropModeCombo->setEnabled(!m_busy);
+    if (m_cropVisualFields)
+        m_cropVisualFields->setEnabled(!m_busy);
+    if (m_cropManualFields)
+        m_cropManualFields->setEnabled(!m_busy);
     m_outputBrowseButton->setEnabled(!m_busy);
     m_outputResetButton->setEnabled(!m_busy && !m_outputDir.isEmpty());
     m_resultNameEdit->setEnabled(!m_busy);
@@ -566,6 +1058,16 @@ void ActionForm::focusFirstField()
 {
     if (m_busy)
         return;
+    if (isImageCrop() && isCropVisualMode()) {
+        if (m_cropEditor && m_cropPreviewAvailable && m_cropEditor->hasPreview()) {
+            m_cropEditor->setFocus(Qt::OtherFocusReason);
+            return;
+        }
+        if (m_cropModeCombo) {
+            m_cropModeCombo->setFocus(Qt::OtherFocusReason);
+            return;
+        }
+    }
     if (m_entries.isEmpty()) {
         m_submitButton->setFocus(Qt::OtherFocusReason);
         return;
@@ -593,7 +1095,7 @@ void ActionForm::focusFirstField()
 
 void ActionForm::onFieldEdited()
 {
-    if (m_busy)
+    if (m_busy || m_updatingCropMode)
         return;
     updateResultNameRow();
     updatePreview();
@@ -711,6 +1213,12 @@ QString ActionForm::previewCommandText() const
 {
     if (m_files.isEmpty() || !m_operation.resolve)
         return {};
+    if (isImageCrop() && isCropVisualMode()
+        && (!m_cropPreviewAvailable || !m_cropEditor || !m_cropEditor->hasPreview())) {
+        const QString detail =
+            m_cropPreviewError.isEmpty() ? QStringLiteral("Превью недоступно.") : m_cropPreviewError;
+        return QStringLiteral("Ошибка: %1").arg(detail);
+    }
     const QVariantMap currentValues = values();
     core::ResolveContext ctx;
     ctx.info = m_files.first();
@@ -763,6 +1271,10 @@ QString ActionForm::previewCommandText() const
 
 void ActionForm::updatePreview()
 {
+    if (isImageCrop()) {
+        updateCropPreviewLabel();
+        updateCropInfoLabel();
+    }
     const QString text = previewCommandText();
     m_previewLabel->setText(text);
     emit commandPreviewChanged(text);

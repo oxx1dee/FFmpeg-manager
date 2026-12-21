@@ -26,6 +26,7 @@
 #include "core/FfmpegLocator.h"
 #include "core/JobRunner.h"
 #include "core/MediaProbe.h"
+#include "core/Operation.h"
 #include "ui/ActionForm.h"
 #include "ui/CropEditor.h"
 #include "ui/MainWindow.h"
@@ -64,6 +65,28 @@ bool waitForSpy(QSignalSpy& spy, int minimumCount, int timeoutMs = 60000)
     return true;
 }
 
+bool openImageCropAction(ui::MainWindow& window)
+{
+    auto* filter = window.findChild<QLineEdit*>(QStringLiteral("actionFilter"));
+    auto* actionList = window.findChild<QListWidget*>(QStringLiteral("actionList"));
+    if (!filter || !actionList)
+        return false;
+    filter->setText(QStringLiteral("обрезать"));
+    int row = -1;
+    for (int i = 0; i < actionList->count(); ++i) {
+        if (actionList->item(i)->text().contains(QStringLiteral("Обрезать изображение"))) {
+            row = i;
+            break;
+        }
+    }
+    if (row < 0)
+        return false;
+    actionList->setCurrentRow(row);
+    filter->setFocus();
+    QTest::keyClick(filter, Qt::Key_Return);
+    return true;
+}
+
 } // namespace
 
 class TestGui : public QObject {
@@ -85,6 +108,9 @@ private slots:
     void cropEditorInteraction();
     void cropEditorAspectLimits();
     void cropPreviewLoading();
+    void cropSingleVisualModesAndRun();
+    void cropBatchModesAndRelativeRun();
+    void cropPreviewUnavailableManualFallback();
 
 private:
     QString fixturePath(const QString& name) const;
@@ -779,6 +805,509 @@ void TestGui::cropPreviewLoading()
     image = ui::loadCropPreviewImage(broken, m_ffmpeg.ffmpegPath, QSize(64, 48), &error);
     QVERIFY(image.isNull());
     QVERIFY(!error.isEmpty());
+}
+
+void TestGui::cropSingleVisualModesAndRun()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString source = copyIcon(dir);
+    QVERIFY(!source.isEmpty());
+    const QByteArray originalBytes = readAll(source);
+
+    ui::MainWindow window;
+    window.show();
+    window.activateWindow();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QVERIFY(window.addFiles({source}));
+    QVERIFY(openImageCropAction(window));
+
+    auto* stack = window.findChild<QStackedWidget*>(QStringLiteral("mainStack"));
+    auto* filter = window.findChild<QLineEdit*>(QStringLiteral("actionFilter"));
+    auto* formPage = window.findChild<QWidget*>(QStringLiteral("formPage"));
+    auto* form = window.findChild<ui::ActionForm*>(QStringLiteral("actionForm"));
+    auto* modeCombo = window.findChild<QComboBox*>(QStringLiteral("field_cropMode"));
+    auto* modeHint = window.findChild<QLabel*>(QStringLiteral("cropModeHint"));
+    auto* visualBlock = window.findChild<QWidget*>(QStringLiteral("cropVisualFields"));
+    auto* manualBlock = window.findChild<QWidget*>(QStringLiteral("cropManualFields"));
+    auto* previewLabel = window.findChild<QLabel*>(QStringLiteral("cropPreviewLabel"));
+    auto* editor = window.findChild<ui::CropEditor*>(QStringLiteral("cropEditor"));
+    auto* aspectCombo = window.findChild<QComboBox*>(QStringLiteral("cropAspectCombo"));
+    auto* resetButton = window.findChild<QPushButton*>(QStringLiteral("cropResetButton"));
+    auto* infoLabel = window.findChild<QLabel*>(QStringLiteral("cropInfoLabel"));
+    auto* widthEdit = window.findChild<QLineEdit*>(QStringLiteral("field_width"));
+    auto* heightEdit = window.findChild<QLineEdit*>(QStringLiteral("field_height"));
+    auto* xEdit = window.findChild<QLineEdit*>(QStringLiteral("field_x"));
+    auto* yEdit = window.findChild<QLineEdit*>(QStringLiteral("field_y"));
+    auto* resultNameEdit = window.findChild<QLineEdit*>(QStringLiteral("resultNameEdit"));
+    auto* commandPreview = window.findChild<QLabel*>(QStringLiteral("commandPreview"));
+    auto* submitButton = window.findChild<QPushButton*>(QStringLiteral("formSubmitButton"));
+    QVERIFY(stack);
+    QVERIFY(filter);
+    QVERIFY(formPage);
+    QVERIFY(form);
+    QVERIFY(modeCombo);
+    QVERIFY(modeHint);
+    QVERIFY(visualBlock);
+    QVERIFY(manualBlock);
+    QVERIFY(previewLabel);
+    QVERIFY(editor);
+    QVERIFY(aspectCombo);
+    QVERIFY(resetButton);
+    QVERIFY(infoLabel);
+    QVERIFY(widthEdit);
+    QVERIFY(heightEdit);
+    QVERIFY(xEdit);
+    QVERIFY(yEdit);
+    QVERIFY(resultNameEdit);
+    QVERIFY(commandPreview);
+    QVERIFY(submitButton);
+    QCOMPARE(stack->currentWidget(), formPage);
+
+    QCOMPARE(modeCombo->count(), 2);
+    QCOMPARE(modeCombo->itemText(0), QStringLiteral("Рамка на превью"));
+    QCOMPARE(modeCombo->itemData(0).toString(), QStringLiteral("pixels"));
+    QCOMPARE(modeCombo->itemText(1), QStringLiteral("Ручной ввод (пиксели)"));
+    QCOMPARE(modeCombo->itemData(1).toString(), QStringLiteral("manual"));
+    QCOMPARE(modeCombo->currentIndex(), 0);
+    QVERIFY(visualBlock->isVisible());
+    QVERIFY(!manualBlock->isVisible());
+    QVERIFY(!widthEdit->isVisible());
+    QVERIFY(editor->isVisible());
+    QVERIFY(editor->hasPreview());
+    QVERIFY(!modeHint->text().isEmpty());
+    QVERIFY2(previewLabel->text().contains(QStringLiteral("icon.jpg")), qPrintable(previewLabel->text()));
+    QVERIFY2(previewLabel->text().contains(QStringLiteral("128×96 px")), qPrintable(previewLabel->text()));
+    QTRY_COMPARE(window.focusWidget(), static_cast<QWidget*>(editor));
+    QVERIFY2(infoLabel->text().contains(QStringLiteral("128×96 px")), qPrintable(infoLabel->text()));
+    QVERIFY2(commandPreview->text().contains(QStringLiteral("crop=128:96:0:0")),
+             qPrintable(commandPreview->text()));
+
+    editor->setFocus();
+    QTest::keyClick(editor, Qt::Key_Tab);
+    QCOMPARE(window.focusWidget(), static_cast<QWidget*>(aspectCombo));
+    QTest::keyClick(aspectCombo, Qt::Key_Tab);
+    QCOMPARE(window.focusWidget(), static_cast<QWidget*>(resetButton));
+    QTest::keyClick(resetButton, Qt::Key_Tab);
+    QCOMPARE(window.focusWidget(), static_cast<QWidget*>(resultNameEdit));
+
+    form->setBusy(true);
+    QVERIFY(!modeCombo->isEnabled());
+    QVERIFY(!editor->isEnabled());
+    QVERIFY(!aspectCombo->isEnabled());
+    QVERIFY(!resetButton->isEnabled());
+    QVERIFY(!submitButton->isEnabled());
+    form->setBusy(false);
+    QVERIFY(modeCombo->isEnabled());
+    QVERIFY(editor->isEnabled());
+    QVERIFY(aspectCombo->isEnabled());
+    QVERIFY(resetButton->isEnabled());
+    QVERIFY(submitButton->isEnabled());
+
+    QCOMPARE(aspectCombo->count(), 7);
+    QCOMPARE(aspectCombo->itemText(0), QStringLiteral("Свободно"));
+    QCOMPARE(aspectCombo->itemText(1), QStringLiteral("Исходное"));
+    QCOMPARE(aspectCombo->itemText(2), QStringLiteral("1:1"));
+    QCOMPARE(aspectCombo->itemText(3), QStringLiteral("4:3"));
+    QCOMPARE(aspectCombo->itemText(4), QStringLiteral("3:2"));
+    QCOMPARE(aspectCombo->itemText(5), QStringLiteral("16:9"));
+    QCOMPARE(aspectCombo->itemText(6), QStringLiteral("9:16"));
+    QCOMPARE(aspectCombo->currentIndex(), 0);
+
+    aspectCombo->setCurrentText(QStringLiteral("1:1"));
+    QCOMPARE(editor->cropRect(), QRect(16, 0, 96, 96));
+    QVERIFY2(infoLabel->text().contains(QStringLiteral("96×96 px")), qPrintable(infoLabel->text()));
+    QVERIFY2(commandPreview->text().contains(QStringLiteral("crop=96:96:16:0")),
+             qPrintable(commandPreview->text()));
+    resetButton->click();
+    QCOMPARE(aspectCombo->currentIndex(), 0);
+    QCOMPARE(editor->cropRect(), QRect(0, 0, 128, 96));
+    QVERIFY2(commandPreview->text().contains(QStringLiteral("crop=128:96:0:0")),
+             qPrintable(commandPreview->text()));
+
+    editor->setCropRect(QRect(10, 10, 60, 40));
+    const QRectF displayed = editor->displayedImageRect();
+    QVERIFY(!displayed.isEmpty());
+    auto toWidget = [&](double sx, double sy) {
+        return QPoint(qRound(displayed.left() + sx / 128.0 * displayed.width()),
+                      qRound(displayed.top() + sy / 96.0 * displayed.height()));
+    };
+    const QPoint moveStart = toWidget(40.0, 30.0);
+    const QPoint moveEnd = toWidget(50.0, 35.0);
+    QTest::mousePress(editor, Qt::LeftButton, Qt::NoModifier, moveStart);
+    QTest::mouseMove(editor, moveEnd);
+    QTest::mouseRelease(editor, Qt::LeftButton, Qt::NoModifier, moveEnd);
+    QCOMPARE(editor->cropRect(), QRect(20, 15, 60, 40));
+    QVERIFY2(infoLabel->text().contains(QStringLiteral("60×40 px")), qPrintable(infoLabel->text()));
+    QVERIFY2(infoLabel->text().contains(QStringLiteral("X 20")), qPrintable(infoLabel->text()));
+    QVERIFY2(commandPreview->text().contains(QStringLiteral("crop=60:40:20:15")),
+             qPrintable(commandPreview->text()));
+
+    editor->setFocus();
+    QTest::keyClick(editor, Qt::Key_Right);
+    QCOMPARE(editor->cropRect(), QRect(21, 15, 60, 40));
+    QTest::keyClick(editor, Qt::Key_Down);
+    QCOMPARE(editor->cropRect(), QRect(21, 16, 60, 40));
+    QTest::keyClick(editor, Qt::Key_Right, Qt::ShiftModifier);
+    QCOMPARE(editor->cropRect(), QRect(21, 16, 61, 40));
+    QTest::keyClick(editor, Qt::Key_Up, Qt::ShiftModifier);
+    QCOMPARE(editor->cropRect(), QRect(21, 16, 61, 39));
+    QVERIFY2(infoLabel->text().contains(QStringLiteral("61×39 px")), qPrintable(infoLabel->text()));
+    QVERIFY2(commandPreview->text().contains(QStringLiteral("crop=61:39:21:16")),
+             qPrintable(commandPreview->text()));
+
+    editor->setCropRect(QRect(10, 12, 44, 33));
+    QVERIFY2(commandPreview->text().contains(QStringLiteral("crop=44:33:10:12")),
+             qPrintable(commandPreview->text()));
+    modeCombo->setCurrentIndex(1);
+    QVERIFY(!visualBlock->isVisible());
+    QVERIFY(manualBlock->isVisible());
+    QVERIFY(widthEdit->isVisible());
+    QVERIFY(heightEdit->isVisible());
+    QVERIFY(xEdit->isVisible());
+    QVERIFY(yEdit->isVisible());
+    QCOMPARE(widthEdit->text(), QStringLiteral("44"));
+    QCOMPARE(heightEdit->text(), QStringLiteral("33"));
+    QCOMPARE(xEdit->text(), QStringLiteral("10"));
+    QCOMPARE(yEdit->text(), QStringLiteral("12"));
+
+    widthEdit->clear();
+    QString error;
+    QVERIFY(!form->validate(&error));
+    QVERIFY2(error.contains(QStringLiteral("Ширина")), qPrintable(error));
+    widthEdit->setText(QStringLiteral("30"));
+    heightEdit->setText(QStringLiteral("20"));
+    xEdit->setText(QStringLiteral("5"));
+    yEdit->setText(QStringLiteral("7"));
+    QVERIFY2(form->validate(&error), qPrintable(error));
+    QVERIFY2(commandPreview->text().contains(QStringLiteral("crop=30:20:5:7")),
+             qPrintable(commandPreview->text()));
+
+    modeCombo->setCurrentIndex(0);
+    QVERIFY(visualBlock->isVisible());
+    QVERIFY(!manualBlock->isVisible());
+    QCOMPARE(editor->cropRect(), QRect(5, 7, 30, 20));
+    QVERIFY2(infoLabel->text().contains(QStringLiteral("30×20 px")), qPrintable(infoLabel->text()));
+    QVERIFY2(commandPreview->text().contains(QStringLiteral("crop=30:20:5:7")),
+             qPrintable(commandPreview->text()));
+
+    editor->setFocus();
+    QTRY_COMPARE(window.focusWidget(), static_cast<QWidget*>(editor));
+    QSignalSpy batchSpy(&window, &ui::MainWindow::batchFinished);
+    QTest::keyClick(editor, Qt::Key_Return, Qt::ControlModifier);
+    QVERIFY(waitForSpy(batchSpy, 1, 30000));
+    QCOMPARE(batchSpy.at(0).at(0).toInt(), 1);
+    QCOMPARE(batchSpy.at(0).at(1).toInt(), 0);
+    QCOMPARE(batchSpy.at(0).at(2).toInt(), 0);
+
+    const QString output = dir.filePath(QStringLiteral("icon_cropped.jpg"));
+    QVERIFY2(QFileInfo::exists(output), qPrintable(output));
+    const MediaInfo outputInfo = probe(output);
+    QVERIFY(outputInfo.readable);
+    QCOMPARE(outputInfo.width, 30);
+    QCOMPARE(outputInfo.height, 20);
+    QCOMPARE(readAll(source), originalBytes);
+    QVERIFY(tempFiles(dir.path()).isEmpty());
+
+    QVERIFY(editor->isEnabled());
+    editor->setFocus();
+    QTRY_COMPARE(window.focusWidget(), static_cast<QWidget*>(editor));
+    QTest::keyClick(editor, Qt::Key_Escape);
+    auto* actionsPage = window.findChild<QWidget*>(QStringLiteral("actionsPage"));
+    QVERIFY(actionsPage);
+    QCOMPARE(stack->currentWidget(), actionsPage);
+    QTRY_COMPARE(window.focusWidget(), static_cast<QWidget*>(filter));
+}
+
+void TestGui::cropBatchModesAndRelativeRun()
+{
+    auto copyPair = [&](QTemporaryDir& dir, QString& wide, QString& small) {
+        wide = dir.filePath(QStringLiteral("wide.jpg"));
+        small = dir.filePath(QStringLiteral("small.jpg"));
+        return QFile::copy(fixturePath(QStringLiteral("icon.jpg")), wide)
+               && QFile::copy(fixturePath(QStringLiteral("small.jpg")), small);
+    };
+
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QString wide;
+        QString small;
+        QVERIFY(copyPair(dir, wide, small));
+        const QByteArray wideBytes = readAll(wide);
+        const QByteArray smallBytes = readAll(small);
+
+        ui::MainWindow window;
+        window.show();
+        window.activateWindow();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        QVERIFY(window.addFiles({wide, small}));
+        QVERIFY(openImageCropAction(window));
+
+        auto* form = window.findChild<ui::ActionForm*>(QStringLiteral("actionForm"));
+        auto* modeCombo = window.findChild<QComboBox*>(QStringLiteral("field_cropMode"));
+        auto* visualBlock = window.findChild<QWidget*>(QStringLiteral("cropVisualFields"));
+        auto* manualBlock = window.findChild<QWidget*>(QStringLiteral("cropManualFields"));
+        auto* previewLabel = window.findChild<QLabel*>(QStringLiteral("cropPreviewLabel"));
+        auto* editor = window.findChild<ui::CropEditor*>(QStringLiteral("cropEditor"));
+        auto* widthEdit = window.findChild<QLineEdit*>(QStringLiteral("field_width"));
+        auto* heightEdit = window.findChild<QLineEdit*>(QStringLiteral("field_height"));
+        auto* xEdit = window.findChild<QLineEdit*>(QStringLiteral("field_x"));
+        auto* yEdit = window.findChild<QLineEdit*>(QStringLiteral("field_y"));
+        auto* backButton = window.findChild<QPushButton*>(QStringLiteral("formBackButton"));
+        QVERIFY(form);
+        QVERIFY(modeCombo);
+        QVERIFY(visualBlock);
+        QVERIFY(manualBlock);
+        QVERIFY(previewLabel);
+        QVERIFY(editor);
+        QVERIFY(widthEdit);
+        QVERIFY(heightEdit);
+        QVERIFY(xEdit);
+        QVERIFY(yEdit);
+        QVERIFY(backButton);
+
+        QCOMPARE(modeCombo->count(), 3);
+        QCOMPARE(modeCombo->itemText(0), QStringLiteral("Рамка: одинаковые пиксели"));
+        QCOMPARE(modeCombo->itemData(0).toString(), QStringLiteral("pixels"));
+        QCOMPARE(modeCombo->itemText(1), QStringLiteral("Рамка: пропорционально"));
+        QCOMPARE(modeCombo->itemData(1).toString(), QStringLiteral("relative"));
+        QCOMPARE(modeCombo->itemText(2), QStringLiteral("Ручной ввод (пиксели)"));
+        QCOMPARE(modeCombo->itemData(2).toString(), QStringLiteral("manual"));
+        QCOMPARE(modeCombo->currentIndex(), 2);
+        QVERIFY(!visualBlock->isVisible());
+        QVERIFY(manualBlock->isVisible());
+        QVERIFY(!editor->hasPreview());
+        QVERIFY(previewLabel->text().isEmpty());
+        QVERIFY(widthEdit->isVisible());
+
+        widthEdit->setFocus();
+        QTest::keyClick(widthEdit, Qt::Key_Tab);
+        QCOMPARE(window.focusWidget(), static_cast<QWidget*>(heightEdit));
+        QTest::keyClick(heightEdit, Qt::Key_Tab);
+        QCOMPARE(window.focusWidget(), static_cast<QWidget*>(xEdit));
+        QTest::keyClick(xEdit, Qt::Key_Tab);
+        QCOMPARE(window.focusWidget(), static_cast<QWidget*>(yEdit));
+        QTest::keyClick(yEdit, Qt::Key_Tab);
+        QCOMPARE(window.focusWidget(), static_cast<QWidget*>(backButton));
+
+        widthEdit->setText(QStringLiteral("30"));
+        heightEdit->setText(QStringLiteral("20"));
+        widthEdit->setFocus();
+        QSignalSpy batchSpy(&window, &ui::MainWindow::batchFinished);
+        QTest::keyClick(widthEdit, Qt::Key_Return, Qt::ControlModifier);
+        QVERIFY(waitForSpy(batchSpy, 1, 60000));
+        QCOMPARE(batchSpy.at(0).at(0).toInt(), 2);
+        QCOMPARE(batchSpy.at(0).at(1).toInt(), 0);
+        QCOMPARE(batchSpy.at(0).at(2).toInt(), 0);
+
+        const MediaInfo wideOut = probe(dir.filePath(QStringLiteral("wide_cropped.jpg")));
+        const MediaInfo smallOut = probe(dir.filePath(QStringLiteral("small_cropped.jpg")));
+        QVERIFY(wideOut.readable);
+        QVERIFY(smallOut.readable);
+        QCOMPARE(wideOut.width, 30);
+        QCOMPARE(wideOut.height, 20);
+        QCOMPARE(smallOut.width, 30);
+        QCOMPARE(smallOut.height, 20);
+        QCOMPARE(readAll(wide), wideBytes);
+        QCOMPARE(readAll(small), smallBytes);
+        QVERIFY(tempFiles(dir.path()).isEmpty());
+    }
+
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QString wide;
+        QString small;
+        QVERIFY(copyPair(dir, wide, small));
+        const QByteArray wideBytes = readAll(wide);
+        const QByteArray smallBytes = readAll(small);
+
+        ui::MainWindow window;
+        window.show();
+        window.activateWindow();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        QVERIFY(window.addFiles({wide, small}));
+        QVERIFY(openImageCropAction(window));
+
+        auto* modeCombo = window.findChild<QComboBox*>(QStringLiteral("field_cropMode"));
+        auto* modeHint = window.findChild<QLabel*>(QStringLiteral("cropModeHint"));
+        auto* visualBlock = window.findChild<QWidget*>(QStringLiteral("cropVisualFields"));
+        auto* manualBlock = window.findChild<QWidget*>(QStringLiteral("cropManualFields"));
+        auto* previewLabel = window.findChild<QLabel*>(QStringLiteral("cropPreviewLabel"));
+        auto* editor = window.findChild<ui::CropEditor*>(QStringLiteral("cropEditor"));
+        auto* infoLabel = window.findChild<QLabel*>(QStringLiteral("cropInfoLabel"));
+        auto* commandPreview = window.findChild<QLabel*>(QStringLiteral("commandPreview"));
+        QVERIFY(modeCombo);
+        QVERIFY(modeHint);
+        QVERIFY(visualBlock);
+        QVERIFY(manualBlock);
+        QVERIFY(previewLabel);
+        QVERIFY(editor);
+        QVERIFY(infoLabel);
+        QVERIFY(commandPreview);
+
+        const QString manualHint = modeHint->text();
+        modeCombo->setCurrentIndex(1);
+        QVERIFY(visualBlock->isVisible());
+        QVERIFY(!manualBlock->isVisible());
+        QVERIFY(editor->hasPreview());
+        QVERIFY2(previewLabel->text().contains(QStringLiteral("wide.jpg")), qPrintable(previewLabel->text()));
+        QVERIFY2(previewLabel->text().contains(QStringLiteral("первый файл")),
+                 qPrintable(previewLabel->text()));
+        QVERIFY2(previewLabel->text().contains(QStringLiteral("128×96 px")),
+                 qPrintable(previewLabel->text()));
+        QVERIFY(!modeHint->text().isEmpty());
+        QVERIFY(modeHint->text() != manualHint);
+
+        editor->setCropRect(QRect(0, 0, 64, 48));
+        QVERIFY2(infoLabel->text().contains(QStringLiteral("64×48 px")), qPrintable(infoLabel->text()));
+        QVERIFY2(infoLabel->text().contains(QStringLiteral("50%")), qPrintable(infoLabel->text()));
+        QVERIFY2(commandPreview->text().contains(QStringLiteral("crop=64:48:0:0")),
+                 qPrintable(commandPreview->text()));
+
+        editor->setFocus();
+        QTRY_COMPARE(window.focusWidget(), static_cast<QWidget*>(editor));
+        QSignalSpy batchSpy(&window, &ui::MainWindow::batchFinished);
+        QTest::keyClick(editor, Qt::Key_Return, Qt::ControlModifier);
+        QVERIFY(waitForSpy(batchSpy, 1, 60000));
+        QCOMPARE(batchSpy.at(0).at(0).toInt(), 2);
+        QCOMPARE(batchSpy.at(0).at(1).toInt(), 0);
+        QCOMPARE(batchSpy.at(0).at(2).toInt(), 0);
+
+        const MediaInfo wideOut = probe(dir.filePath(QStringLiteral("wide_cropped.jpg")));
+        const MediaInfo smallOut = probe(dir.filePath(QStringLiteral("small_cropped.jpg")));
+        QVERIFY(wideOut.readable);
+        QVERIFY(smallOut.readable);
+        QCOMPARE(wideOut.width, 64);
+        QCOMPARE(wideOut.height, 48);
+        QCOMPARE(smallOut.width, 32);
+        QCOMPARE(smallOut.height, 24);
+        QCOMPARE(readAll(wide), wideBytes);
+        QCOMPARE(readAll(small), smallBytes);
+        QVERIFY(tempFiles(dir.path()).isEmpty());
+    }
+
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QString wide;
+        QString small;
+        QVERIFY(copyPair(dir, wide, small));
+        const QByteArray wideBytes = readAll(wide);
+        const QByteArray smallBytes = readAll(small);
+
+        ui::MainWindow window;
+        window.show();
+        window.activateWindow();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        QVERIFY(window.addFiles({wide, small}));
+        QVERIFY(openImageCropAction(window));
+
+        auto* modeCombo = window.findChild<QComboBox*>(QStringLiteral("field_cropMode"));
+        auto* modeHint = window.findChild<QLabel*>(QStringLiteral("cropModeHint"));
+        auto* visualBlock = window.findChild<QWidget*>(QStringLiteral("cropVisualFields"));
+        auto* previewLabel = window.findChild<QLabel*>(QStringLiteral("cropPreviewLabel"));
+        auto* editor = window.findChild<ui::CropEditor*>(QStringLiteral("cropEditor"));
+        auto* infoLabel = window.findChild<QLabel*>(QStringLiteral("cropInfoLabel"));
+        auto* commandPreview = window.findChild<QLabel*>(QStringLiteral("commandPreview"));
+        QVERIFY(modeCombo);
+        QVERIFY(modeHint);
+        QVERIFY(visualBlock);
+        QVERIFY(previewLabel);
+        QVERIFY(editor);
+        QVERIFY(infoLabel);
+        QVERIFY(commandPreview);
+
+        const QString manualHint = modeHint->text();
+        modeCombo->setCurrentIndex(0);
+        QVERIFY(visualBlock->isVisible());
+        QVERIFY(editor->hasPreview());
+        QVERIFY2(previewLabel->text().contains(QStringLiteral("wide.jpg")), qPrintable(previewLabel->text()));
+        QVERIFY2(previewLabel->text().contains(QStringLiteral("128×96 px")),
+                 qPrintable(previewLabel->text()));
+        QVERIFY(modeHint->text() != manualHint);
+        QVERIFY2(modeHint->text().contains(QStringLiteral("одинаков")), qPrintable(modeHint->text()));
+
+        editor->setCropRect(QRect(64, 0, 64, 48));
+        QVERIFY2(infoLabel->text().contains(QStringLiteral("64×48 px")), qPrintable(infoLabel->text()));
+        QVERIFY2(commandPreview->text().contains(QStringLiteral("crop=64:48:64:0")),
+                 qPrintable(commandPreview->text()));
+
+        editor->setFocus();
+        QTRY_COMPARE(window.focusWidget(), static_cast<QWidget*>(editor));
+        QSignalSpy batchSpy(&window, &ui::MainWindow::batchFinished);
+        QTest::keyClick(editor, Qt::Key_Return, Qt::ControlModifier);
+        QVERIFY(waitForSpy(batchSpy, 1, 60000));
+        QCOMPARE(batchSpy.at(0).at(0).toInt(), 1);
+        QCOMPARE(batchSpy.at(0).at(1).toInt(), 1);
+        QCOMPARE(batchSpy.at(0).at(2).toInt(), 0);
+
+        const QString wideOutPath = dir.filePath(QStringLiteral("wide_cropped.jpg"));
+        const QString smallOutPath = dir.filePath(QStringLiteral("small_cropped.jpg"));
+        QVERIFY2(QFileInfo::exists(wideOutPath), qPrintable(wideOutPath));
+        QVERIFY(!QFileInfo::exists(smallOutPath));
+        const MediaInfo wideOut = probe(wideOutPath);
+        QVERIFY(wideOut.readable);
+        QCOMPARE(wideOut.width, 64);
+        QCOMPARE(wideOut.height, 48);
+        QCOMPARE(readAll(wide), wideBytes);
+        QCOMPARE(readAll(small), smallBytes);
+        QVERIFY(tempFiles(dir.path()).isEmpty());
+    }
+}
+
+void TestGui::cropPreviewUnavailableManualFallback()
+{
+    const QList<core::Operation> catalog = core::operationCatalog();
+    const core::Operation* cropOp = nullptr;
+    for (const core::Operation& op : catalog) {
+        if (op.id == QStringLiteral("image_crop")) {
+            cropOp = &op;
+            break;
+        }
+    }
+    QVERIFY(cropOp);
+
+    MediaInfo info = probe(fixturePath(QStringLiteral("icon.jpg")));
+    QVERIFY(info.readable);
+    info.width = 0;
+    info.height = 0;
+
+    ui::ActionForm form;
+    form.setOperation(*cropOp, {info}, m_ffmpeg.ffmpegPath);
+    auto* modeCombo = form.findChild<QComboBox*>(QStringLiteral("field_cropMode"));
+    auto* previewLabel = form.findChild<QLabel*>(QStringLiteral("cropPreviewLabel"));
+    auto* editor = form.findChild<ui::CropEditor*>(QStringLiteral("cropEditor"));
+    auto* infoLabel = form.findChild<QLabel*>(QStringLiteral("cropInfoLabel"));
+    auto* commandPreview = form.findChild<QLabel*>(QStringLiteral("commandPreview"));
+    auto* widthEdit = form.findChild<QLineEdit*>(QStringLiteral("field_width"));
+    auto* heightEdit = form.findChild<QLineEdit*>(QStringLiteral("field_height"));
+    QVERIFY(modeCombo);
+    QVERIFY(previewLabel);
+    QVERIFY(editor);
+    QVERIFY(infoLabel);
+    QVERIFY(commandPreview);
+    QVERIFY(widthEdit);
+    QVERIFY(heightEdit);
+
+    QCOMPARE(modeCombo->currentIndex(), 0);
+    QVERIFY(!editor->hasPreview());
+    QVERIFY(!previewLabel->text().isEmpty());
+    QVERIFY(infoLabel->text().isEmpty());
+    QVERIFY2(commandPreview->text().startsWith(QStringLiteral("Ошибка:")),
+             qPrintable(commandPreview->text()));
+    QString error;
+    QVERIFY(!form.validate(&error));
+    QVERIFY2(error.contains(QStringLiteral("превью"), Qt::CaseInsensitive), qPrintable(error));
+    QVERIFY2(error.contains(QStringLiteral("ручн"), Qt::CaseInsensitive), qPrintable(error));
+
+    modeCombo->setCurrentIndex(1);
+    widthEdit->setText(QStringLiteral("30"));
+    heightEdit->setText(QStringLiteral("20"));
+    QVERIFY2(form.validate(&error), qPrintable(error));
+    QVERIFY2(commandPreview->text().contains(QStringLiteral("crop=30:20:0:0")),
+             qPrintable(commandPreview->text()));
 }
 
 void TestGui::themeToggle()
