@@ -58,6 +58,13 @@ QLabel#commandPreview {
     padding: 4px 6px;
     color: @text;
 }
+QWidget#cropEditor {
+    background-color: @field;
+    border: 1px solid @border;
+    border-radius: 6px;
+}
+QWidget#cropEditor:focus { border: 2px solid @accent; }
+QWidget#cropEditor:disabled { background-color: @surface; border-color: @border; }
 QScrollArea#formScroll, QScrollArea#formScroll > QWidget, QScrollArea#formScroll > QWidget > QWidget {
     background: transparent;
 }

@@ -46,6 +46,8 @@ add_library(ffmpeg_ui STATIC
     src/ui/Theme.cpp
     src/ui/ActionForm.h
     src/ui/ActionForm.cpp
+    src/ui/CropEditor.h
+    src/ui/CropEditor.cpp
     src/ui/ProgressPanel.h
     src/ui/ProgressPanel.cpp
     src/ui/SettingsDialog.h

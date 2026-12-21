@@ -6,6 +6,7 @@
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
+#include <QImage>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -26,6 +27,7 @@
 #include "core/JobRunner.h"
 #include "core/MediaProbe.h"
 #include "ui/ActionForm.h"
+#include "ui/CropEditor.h"
 #include "ui/MainWindow.h"
 #include "ui/ProgressPanel.h"
 #include "ui/SettingsDialog.h"
@@ -80,6 +82,9 @@ private slots:
     void themeToggle();
     void settingsDialogCheck();
     void singleInstanceRoundTrip();
+    void cropEditorInteraction();
+    void cropEditorAspectLimits();
+    void cropPreviewLoading();
 
 private:
     QString fixturePath(const QString& name) const;
@@ -132,6 +137,18 @@ void TestGui::initTestCase()
     QVERIFY(generateFixture(QStringLiteral("icon.jpg"),
                             {QStringLiteral("-f"), QStringLiteral("lavfi"), QStringLiteral("-i"),
                              QStringLiteral("testsrc=size=128x96:rate=1"), QStringLiteral("-frames:v"),
+                             QStringLiteral("1")}));
+    QVERIFY(generateFixture(QStringLiteral("small.jpg"),
+                            {QStringLiteral("-f"), QStringLiteral("lavfi"), QStringLiteral("-i"),
+                             QStringLiteral("color=c=blue:s=64x48"), QStringLiteral("-frames:v"),
+                             QStringLiteral("1")}));
+    QVERIFY(generateFixture(QStringLiteral("big.png"),
+                            {QStringLiteral("-f"), QStringLiteral("lavfi"), QStringLiteral("-i"),
+                             QStringLiteral("color=c=green:s=2000x1000"), QStringLiteral("-frames:v"),
+                             QStringLiteral("1")}));
+    QVERIFY(generateFixture(QStringLiteral("preview.pcx"),
+                            {QStringLiteral("-f"), QStringLiteral("lavfi"), QStringLiteral("-i"),
+                             QStringLiteral("color=c=red:s=128x96"), QStringLiteral("-frames:v"),
                              QStringLiteral("1")}));
 }
 
@@ -582,6 +599,186 @@ void TestGui::cancelKeysWorkDuringBatch()
     QVERIFY(tempFiles(dir.path()).isEmpty());
     QVERIFY(!QFileInfo::exists(dir.filePath(QStringLiteral("one.mp3"))));
     QVERIFY(!QFileInfo::exists(dir.filePath(QStringLiteral("two.mp3"))));
+}
+
+void TestGui::cropEditorInteraction()
+{
+    ui::CropEditor editor;
+    editor.resize(400, 300);
+    editor.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&editor));
+    QCOMPARE(editor.objectName(), QStringLiteral("cropEditor"));
+    QCOMPARE(editor.focusPolicy(), Qt::StrongFocus);
+    QVERIFY(!editor.hasPreview());
+    QVERIFY(editor.displayedImageRect().isEmpty());
+
+    QImage image(128, 96, QImage::Format_RGB32);
+    image.fill(Qt::red);
+    editor.setPreview(image, QSize(128, 96));
+    QVERIFY(editor.hasPreview());
+    QCOMPARE(editor.sourceSize(), QSize(128, 96));
+    QCOMPARE(editor.cropRect(), QRect(0, 0, 128, 96));
+    const QRectF displayed = editor.displayedImageRect();
+    QVERIFY(!displayed.isEmpty());
+
+    QSignalSpy spy(&editor, &ui::CropEditor::cropRectChanged);
+    QVERIFY(spy.isValid());
+    editor.setCropRect(QRect(10, 5, 60, 40));
+    QCOMPARE(editor.cropRect(), QRect(10, 5, 60, 40));
+    QCOMPARE(spy.count(), 1);
+    editor.setCropRect(QRect(10, 5, 60, 40));
+    QCOMPARE(spy.count(), 1);
+
+    editor.setFocus();
+    QTest::keyClick(&editor, Qt::Key_Right);
+    QCOMPARE(editor.cropRect(), QRect(11, 5, 60, 40));
+    QTest::keyClick(&editor, Qt::Key_Down);
+    QCOMPARE(editor.cropRect(), QRect(11, 6, 60, 40));
+    QTest::keyClick(&editor, Qt::Key_Right, Qt::ShiftModifier);
+    QCOMPARE(editor.cropRect(), QRect(11, 6, 61, 40));
+    QTest::keyClick(&editor, Qt::Key_Up, Qt::ShiftModifier);
+    QCOMPARE(editor.cropRect(), QRect(11, 6, 61, 39));
+
+    editor.setCropRect(QRect(10, 10, 1, 1));
+    QTest::keyClick(&editor, Qt::Key_Left, Qt::ShiftModifier);
+    QCOMPARE(editor.cropRect(), QRect(10, 10, 1, 1));
+    QTest::keyClick(&editor, Qt::Key_Up, Qt::ShiftModifier);
+    QCOMPARE(editor.cropRect(), QRect(10, 10, 1, 1));
+
+    editor.setCropRect(QRect(0, 0, 1, 1));
+    QTest::keyClick(&editor, Qt::Key_Left);
+    QCOMPARE(editor.cropRect(), QRect(0, 0, 1, 1));
+
+    auto toWidget = [&](double sx, double sy) {
+        return QPoint(qRound(displayed.left() + sx / 128.0 * displayed.width()),
+                      qRound(displayed.top() + sy / 96.0 * displayed.height()));
+    };
+
+    // Drag the frame by +10, +5 source pixels.
+    editor.setCropRect(QRect(10, 5, 60, 40));
+    const QPoint moveStart = toWidget(40.0, 25.0);
+    const QPoint moveDelta(qRound(10.0 * displayed.width() / 128.0),
+                           qRound(5.0 * displayed.height() / 96.0));
+    QTest::mousePress(&editor, Qt::LeftButton, Qt::NoModifier, moveStart);
+    QTest::mouseMove(&editor, moveStart + moveDelta);
+    QTest::mouseRelease(&editor, Qt::LeftButton, Qt::NoModifier, moveStart + moveDelta);
+    QCOMPARE(editor.cropRect(), QRect(20, 10, 60, 40));
+
+    // Resize via the bottom-right handle from (80, 50) to (100, 70).
+    QTest::mousePress(&editor, Qt::LeftButton, Qt::NoModifier, toWidget(80.0, 50.0));
+    QTest::mouseMove(&editor, toWidget(100.0, 70.0));
+    QTest::mouseRelease(&editor, Qt::LeftButton, Qt::NoModifier, toWidget(100.0, 70.0));
+    QCOMPARE(editor.cropRect(), QRect(20, 10, 80, 60));
+
+    // A click outside the frame without movement leaves it unchanged.
+    const QRect beforeClick = editor.cropRect();
+    QTest::mousePress(&editor, Qt::LeftButton, Qt::NoModifier, toWidget(2.5, 2.5));
+    QTest::mouseRelease(&editor, Qt::LeftButton, Qt::NoModifier, toWidget(2.5, 2.5));
+    QCOMPARE(editor.cropRect(), beforeClick);
+
+    // Dragging across darkened cells draws a new frame.
+    QTest::mousePress(&editor, Qt::LeftButton, Qt::NoModifier, toWidget(2.5, 2.5));
+    QTest::mouseMove(&editor, toWidget(50.5, 40.5));
+    QTest::mouseRelease(&editor, Qt::LeftButton, Qt::NoModifier, toWidget(50.5, 40.5));
+    QCOMPARE(editor.cropRect(), QRect(2, 2, 49, 39));
+}
+
+void TestGui::cropEditorAspectLimits()
+{
+    ui::CropEditor editor;
+    editor.resize(400, 300);
+    editor.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&editor));
+
+    QImage image(128, 96, QImage::Format_RGB32);
+    image.fill(Qt::blue);
+    editor.setPreview(image, QSize(128, 96));
+    QCOMPARE(editor.aspectRatio(), 0.0);
+
+    editor.setCropRect(QRect(20, 10, 40, 30));
+    editor.setAspectRatio(1.0);
+    QCOMPARE(editor.aspectRatio(), 1.0);
+    QCOMPARE(editor.cropRect(), QRect(25, 10, 30, 30));
+
+    editor.setAspectRatio(0.0);
+    QCOMPARE(editor.aspectRatio(), 0.0);
+    QCOMPARE(editor.cropRect(), QRect(25, 10, 30, 30));
+
+    editor.resetCrop();
+    QCOMPARE(editor.cropRect(), QRect(0, 0, 128, 96));
+    QCOMPARE(editor.aspectRatio(), 0.0);
+    editor.setAspectRatio(4.0 / 3.0);
+    QCOMPARE(editor.cropRect(), QRect(0, 0, 128, 96));
+
+    editor.resetCrop();
+    editor.setCropRect(QRect(25, 10, 30, 30));
+    editor.setAspectRatio(1.0);
+    editor.setFocus();
+    QTest::keyClick(&editor, Qt::Key_Right, Qt::ShiftModifier);
+    QCOMPARE(editor.cropRect(), QRect(25, 10, 31, 31));
+
+    // A 1x1 source keeps a 1x1 frame under any aspect preset.
+    editor.setPreview(QImage(1, 1, QImage::Format_RGB32), QSize(1, 1));
+    QCOMPARE(editor.cropRect(), QRect(0, 0, 1, 1));
+    editor.setAspectRatio(16.0 / 9.0);
+    QCOMPARE(editor.cropRect(), QRect(0, 0, 1, 1));
+
+    // A 20000 px wide source clamps the frame to operation limits.
+    QImage wide(200, 1, QImage::Format_RGB32);
+    wide.fill(Qt::green);
+    editor.setPreview(wide, QSize(20000, 100));
+    QCOMPARE(editor.cropRect(), QRect(0, 0, 16384, 100));
+    editor.resetCrop();
+    QCOMPARE(editor.cropRect(), QRect(0, 0, 16384, 100));
+    editor.setCropRect(QRect(17000, 0, 1000, 100));
+    QCOMPARE(editor.cropRect(), QRect(16384, 0, 1000, 100));
+
+    editor.setPreview(image, QSize(128, 96));
+    editor.setCropRect(QRect(-5, -5, 1000, 1000));
+    QCOMPARE(editor.cropRect(), QRect(0, 0, 128, 96));
+}
+
+void TestGui::cropPreviewLoading()
+{
+    QString error;
+    QImage image = ui::loadCropPreviewImage(fixturePath(QStringLiteral("icon.jpg")), m_ffmpeg.ffmpegPath,
+                                            QSize(128, 96), &error);
+    QVERIFY2(!image.isNull(), qPrintable(error));
+    QCOMPARE(image.size(), QSize(128, 96));
+    QVERIFY(error.isEmpty());
+
+    error.clear();
+    image = ui::loadCropPreviewImage(fixturePath(QStringLiteral("preview.pcx")), m_ffmpeg.ffmpegPath,
+                                     QSize(128, 96), &error);
+    QVERIFY2(!image.isNull(), qPrintable(error));
+    QCOMPARE(image.size(), QSize(128, 96));
+    QVERIFY(error.isEmpty());
+
+    error.clear();
+    image = ui::loadCropPreviewImage(fixturePath(QStringLiteral("big.png")), m_ffmpeg.ffmpegPath,
+                                     QSize(2000, 1000), &error);
+    QVERIFY2(!image.isNull(), qPrintable(error));
+    QCOMPARE(image.size(), QSize(1600, 800));
+    QVERIFY(error.isEmpty());
+
+    error.clear();
+    image = ui::loadCropPreviewImage(fixturePath(QStringLiteral("icon.jpg")), m_ffmpeg.ffmpegPath,
+                                     QSize(64, 64), &error);
+    QVERIFY(image.isNull());
+    QVERIFY(!error.isEmpty());
+
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString broken = dir.filePath(QStringLiteral("broken.jpg"));
+    {
+        QFile file(broken);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("this is definitely not an image");
+    }
+    error.clear();
+    image = ui::loadCropPreviewImage(broken, m_ffmpeg.ffmpegPath, QSize(64, 48), &error);
+    QVERIFY(image.isNull());
+    QVERIFY(!error.isEmpty());
 }
 
 void TestGui::themeToggle()
