@@ -20,12 +20,20 @@
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QResizeEvent>
+#include <QStringList>
 #include <QStyle>
 #include <QVBoxLayout>
 
 namespace ui {
 
 namespace {
+
+constexpr int kCompactSizeFieldWidth = 104;
+
+QString labelWithSuffix(const core::FieldSpec& spec)
+{
+    return spec.suffix.isEmpty() ? spec.label : spec.label + QStringLiteral(", ") + spec.suffix;
+}
 
 void repolish(QWidget* widget)
 {
@@ -191,14 +199,79 @@ void ActionForm::rebuildFields()
     form->setVerticalSpacing(4);
     form->setLabelAlignment(Qt::AlignLeft | Qt::AlignVCenter);
 
-    for (const core::FieldSpec& spec : m_operation.fields) {
+    for (int fieldIndex = 0; fieldIndex < m_operation.fields.size(); ++fieldIndex) {
+        const core::FieldSpec& spec = m_operation.fields.at(fieldIndex);
+        if (spec.key == QStringLiteral("width") && fieldIndex + 1 < m_operation.fields.size()) {
+            const core::FieldSpec& heightSpec = m_operation.fields.at(fieldIndex + 1);
+            if (heightSpec.key == QStringLiteral("height") && spec.kind == core::FieldKind::Int
+                && heightSpec.kind == core::FieldKind::Int) {
+                auto* pair = new QWidget(host);
+                pair->setObjectName(QStringLiteral("sizeFieldsRow"));
+                auto* pairLayout = new QHBoxLayout(pair);
+                pairLayout->setContentsMargins(0, 0, 0, 0);
+                pairLayout->setSpacing(6);
+
+                auto* widthLabel = new QLabel(labelWithSuffix(spec), host);
+                auto* widthEdit = new QLineEdit(pair);
+                widthEdit->setObjectName(QStringLiteral("field_") + spec.key);
+                widthEdit->setPlaceholderText(spec.placeholder);
+                widthEdit->setText(spec.defaultValue.toString());
+                widthEdit->setToolTip(spec.hint);
+                widthEdit->setFixedWidth(kCompactSizeFieldWidth);
+                widthEdit->installEventFilter(this);
+                connect(widthEdit, &QLineEdit::textChanged, this, &ActionForm::onFieldEdited);
+                widthLabel->setBuddy(widthEdit);
+                pairLayout->addWidget(widthEdit);
+                pairLayout->addSpacing(12);
+
+                auto* heightLabel = new QLabel(labelWithSuffix(heightSpec), pair);
+                auto* heightEdit = new QLineEdit(pair);
+                heightEdit->setObjectName(QStringLiteral("field_") + heightSpec.key);
+                heightEdit->setPlaceholderText(heightSpec.placeholder);
+                heightEdit->setText(heightSpec.defaultValue.toString());
+                heightEdit->setToolTip(heightSpec.hint);
+                heightEdit->setFixedWidth(kCompactSizeFieldWidth);
+                heightEdit->installEventFilter(this);
+                connect(heightEdit, &QLineEdit::textChanged, this, &ActionForm::onFieldEdited);
+                heightLabel->setBuddy(heightEdit);
+                pairLayout->addWidget(heightLabel);
+                pairLayout->addWidget(heightEdit);
+                pairLayout->addStretch(1);
+
+                FieldEntry widthEntry;
+                widthEntry.spec = spec;
+                widthEntry.lineEdit = widthEdit;
+                widthEntry.container = widthEdit;
+                m_entries.append(widthEntry);
+                FieldEntry heightEntry;
+                heightEntry.spec = heightSpec;
+                heightEntry.lineEdit = heightEdit;
+                heightEntry.container = heightEdit;
+                m_entries.append(heightEntry);
+
+                form->addRow(widthLabel, pair);
+
+                QStringList hints;
+                if (!spec.hint.isEmpty())
+                    hints.append(spec.hint);
+                if (!heightSpec.hint.isEmpty() && heightSpec.hint != spec.hint)
+                    hints.append(heightSpec.hint);
+                if (!hints.isEmpty()) {
+                    auto* hint = new QLabel(hints.join(QLatin1Char('\n')), host);
+                    hint->setProperty("muted", true);
+                    hint->setWordWrap(true);
+                    form->addRow(QString(), hint);
+                }
+                ++fieldIndex;
+                continue;
+            }
+        }
+
         FieldEntry entry;
         entry.spec = spec;
 
         QWidget* focusWidget = nullptr;
-        QString labelText = spec.label;
-        if (!spec.suffix.isEmpty())
-            labelText += QStringLiteral(", ") + spec.suffix;
+        QString labelText = labelWithSuffix(spec);
         auto* label = new QLabel(labelText, host);
 
         switch (spec.kind) {

@@ -71,6 +71,7 @@ private slots:
     void cleanupTestCase();
 
     void keyboardPngConversion();
+    void compactSizeFields();
     void brokenFileOnlyManualAndKeyboard();
     void batchManualMixedAndDetails();
     void cancelAllViaButton();
@@ -247,6 +248,67 @@ void TestGui::keyboardPngConversion()
     QVERIFY(window.filePaths().isEmpty());
     QCOMPARE(filesList->count(), 0);
     QVERIFY(!progress->isVisible());
+}
+
+void TestGui::compactSizeFields()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString source = copyIcon(dir);
+    QVERIFY(!source.isEmpty());
+
+    ui::MainWindow window;
+    window.show();
+    window.activateWindow();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QVERIFY(window.addFiles({source}));
+
+    auto* filter = window.findChild<QLineEdit*>(QStringLiteral("actionFilter"));
+    QVERIFY(filter);
+    filter->setText(QStringLiteral("png"));
+    auto* actionList = window.findChild<QListWidget*>(QStringLiteral("actionList"));
+    QVERIFY(actionList);
+    int pngRow = -1;
+    for (int row = 0; row < actionList->count(); ++row) {
+        if (actionList->item(row)->text().contains(QStringLiteral("PNG"))) {
+            pngRow = row;
+            break;
+        }
+    }
+    QVERIFY(pngRow >= 0);
+    actionList->setCurrentRow(pngRow);
+    QTest::keyClick(filter, Qt::Key_Return);
+
+    auto* widthEdit = window.findChild<QLineEdit*>(QStringLiteral("field_width"));
+    auto* heightEdit = window.findChild<QLineEdit*>(QStringLiteral("field_height"));
+    QVERIFY(widthEdit);
+    QVERIFY(heightEdit);
+
+    QCOMPARE(widthEdit->width(), heightEdit->width());
+    QVERIFY2(widthEdit->width() <= 110, qPrintable(QString::number(widthEdit->width())));
+    const QPoint widthPos = widthEdit->mapTo(&window, QPoint(0, 0));
+    const QPoint heightPos = heightEdit->mapTo(&window, QPoint(0, 0));
+    QCOMPARE(widthPos.y(), heightPos.y());
+    QVERIFY(widthPos.x() + widthEdit->width() < heightPos.x());
+
+    bool widthLabelFound = false;
+    bool heightLabelFound = false;
+    const QList<QLabel*> labels = window.findChildren<QLabel*>();
+    for (QLabel* label : labels) {
+        if (label->text() == QStringLiteral("Ширина, px")) {
+            QCOMPARE(label->buddy(), static_cast<QWidget*>(widthEdit));
+            widthLabelFound = true;
+        } else if (label->text() == QStringLiteral("Высота, px")) {
+            QCOMPARE(label->buddy(), static_cast<QWidget*>(heightEdit));
+            heightLabelFound = true;
+        }
+    }
+    QVERIFY(widthLabelFound);
+    QVERIFY(heightLabelFound);
+
+    widthEdit->setFocus();
+    QTest::keyClick(widthEdit, Qt::Key_Tab);
+    QCOMPARE(window.focusWidget(), static_cast<QWidget*>(heightEdit));
 }
 
 void TestGui::brokenFileOnlyManualAndKeyboard()
