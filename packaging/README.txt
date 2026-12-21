@@ -1,4 +1,4 @@
-FFmpeg Manager 0.3.0 (portable, Windows 10/11 x64)
+FFmpeg Manager 0.3.1 (portable, Windows 10/11 x64)
 
 Портативная сборка: распакуйте папку в любое место и запустите ffmpeg-manager.exe.
 Установка и права администратора не нужны. Программа не содержит ffmpeg: нужен

@@ -22,6 +22,7 @@
 #include <QGridLayout>
 #include <QGuiApplication>
 #include <QHBoxLayout>
+#include <QIcon>
 #include <QKeyEvent>
 #include <QKeySequence>
 #include <QLabel>
@@ -42,6 +43,11 @@
 #include <QVBoxLayout>
 
 #include <algorithm>
+
+static void initAppResources()
+{
+    Q_INIT_RESOURCE(resources);
+}
 
 namespace ui {
 
@@ -95,8 +101,10 @@ QString cleanUserPath(QString path)
 
 MainWindow::MainWindow(QWidget* parent) : QWidget(parent)
 {
+    initAppResources();
     setObjectName(QStringLiteral("mainRoot"));
-    setWindowTitle(QStringLiteral("FFmpeg Manager 0.3.0"));
+    setWindowTitle(QStringLiteral("FFmpeg Manager 0.3.1"));
+    setWindowIcon(QIcon(QStringLiteral(":/logo.ico")));
     setAcceptDrops(true);
     setMinimumSize(720, 560);
     resize(940, 730);

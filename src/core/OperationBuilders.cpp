@@ -876,6 +876,18 @@ QStringList buildImageArgs(const BuildContext& ctx, const QString& outExt)
     SizeValues size;
     QString error;
     readSizeValues(ctx.values, false, &size, &error);
+    if (outExt == QStringLiteral("ico")) {
+        constexpr int kMaxIcoSize = 256;
+        if (size.width == 0 && size.height == 0
+            && (ctx.info.width > kMaxIcoSize || ctx.info.height > kMaxIcoSize)) {
+            size.width = kMaxIcoSize;
+            size.height = kMaxIcoSize;
+        }
+        if (size.width > kMaxIcoSize)
+            size.width = kMaxIcoSize;
+        if (size.height > kMaxIcoSize)
+            size.height = kMaxIcoSize;
+    }
     const QString filter = scaleFilter(size.width, size.height, size.fit, false);
     if (!filter.isEmpty())
         args << QStringLiteral("-vf") << filter;

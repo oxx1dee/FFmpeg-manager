@@ -25,6 +25,12 @@ QVariantMap V(std::initializer_list<std::pair<QString, QVariant>> items)
     return map;
 }
 
+QString tokenAfter(const QStringList& args, const QString& key)
+{
+    const int index = args.indexOf(key);
+    return index >= 0 && index + 1 < args.size() ? args.at(index + 1) : QString();
+}
+
 } // namespace
 
 class TestRunner : public QObject {
@@ -34,6 +40,7 @@ private slots:
     void initTestCase();
     void plansPngJob();
     void runsPngFromJpg();
+    void icoLargeAutoSize();
     void collisionsUseNumberedNames();
     void plannerValidationAndCustomNames();
     void batchContinuesAfterFailure();
@@ -171,6 +178,12 @@ void TestRunner::initTestCase()
                                QStringLiteral("1"), QStringLiteral("-q:v"), QStringLiteral("3")})
                  .isEmpty(),
              "small.jpg fixture");
+    QVERIFY2(!generateFixture(QStringLiteral("big.png"),
+                              {QStringLiteral("-f"), QStringLiteral("lavfi"), QStringLiteral("-i"),
+                               QStringLiteral("color=c=green:s=2000x1000"), QStringLiteral("-frames:v"),
+                               QStringLiteral("1")})
+                 .isEmpty(),
+             "big.png fixture");
     QVERIFY2(!generateFixture(
                  QStringLiteral("video.mp4"),
                  {QStringLiteral("-f"), QStringLiteral("lavfi"), QStringLiteral("-i"),
@@ -297,6 +310,41 @@ void TestRunner::runsPngFromJpg()
     QCOMPARE(result.height, 64);
     QCOMPARE(readAll(input), originalBytes);
     QVERIFY2(tempFiles(dir.path()).isEmpty(), qPrintable(tempFiles(dir.path()).join(QLatin1Char(','))));
+}
+
+void TestRunner::icoLargeAutoSize()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString input = copyFixture(dir, QStringLiteral("big.png"));
+    QVERIFY(!input.isEmpty());
+    const QByteArray originalBytes = readAll(input);
+    QVERIFY(!originalBytes.isEmpty());
+
+    const QList<PlannedJob> jobs = planOne(input, QStringLiteral("image_ico"));
+    QCOMPARE(jobs.size(), 1);
+    QVERIFY2(jobs.first().planOk, qPrintable(jobs.first().planError));
+    const QString finalPath = jobs.first().finalPath;
+    QCOMPARE(QFileInfo(finalPath).fileName(), QStringLiteral("big.ico"));
+    QVERIFY2(tokenAfter(jobs.first().args, QStringLiteral("-vf")) == QStringLiteral("scale=256:256"),
+             qPrintable(jobs.first().args.join(QLatin1Char(' '))));
+
+    JobRunner runner;
+    runner.setFfmpegPath(m_ffmpeg.ffmpegPath);
+    QSignalSpy batchSpy(&runner, SIGNAL(batchFinished(int,int,int)));
+    QVERIFY(batchSpy.isValid());
+    runner.start(jobs);
+    QVERIFY2(waitForSpy(batchSpy, 1, 30000), "batch timeout");
+    QCOMPARE(batchSpy.at(0).at(0).toInt(), 1);
+    QCOMPARE(batchSpy.at(0).at(1).toInt(), 0);
+    QCOMPARE(batchSpy.at(0).at(2).toInt(), 0);
+
+    const MediaInfo output = probe(finalPath);
+    QVERIFY(output.readable);
+    QCOMPARE(output.width, 256);
+    QCOMPARE(output.height, 256);
+    QCOMPARE(readAll(input), originalBytes);
+    QVERIFY(tempFiles(dir.path()).isEmpty());
 }
 
 void TestRunner::collisionsUseNumberedNames()

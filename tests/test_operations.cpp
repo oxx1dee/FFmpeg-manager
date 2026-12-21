@@ -122,6 +122,7 @@ class TestOperations : public QObject {
 private slots:
     void catalogCompleteness();
     void imageConversions();
+    void imageIcoLimits();
     void imageResizeCropRotate();
     void imageCropModes();
     void videoMp4AndWebm();
@@ -272,6 +273,37 @@ void TestOperations::imageConversions()
         QVERIFY(hasTokenContaining(args, "scale=32:32"));
         QCOMPARE(args.last(), "out." + ext);
     }
+}
+
+void TestOperations::imageIcoLimits()
+{
+    const QList<Operation> catalog = operationCatalog();
+    const Operation* ico = opById(catalog, "image_ico");
+    QVERIFY(ico);
+
+    MediaInfo big = imageInfo("png");
+    big.width = 2000;
+    big.height = 1000;
+
+    // An oversized source without explicit dimensions becomes 256x256.
+    ResolveResult r = resolveWith(*ico, big);
+    QVERIFY2(r.ok, qPrintable(r.error));
+    QStringList args = argsWith(*ico, big, {}, "big.png", "big.ico");
+    QCOMPARE(tokenAfter(args, "-vf"), QStringLiteral("scale=256:256"));
+    QVERIFY(hasPair(args, "-frames:v", "1"));
+    QCOMPARE(args.last(), "big.ico");
+
+    // Explicit dimensions above the ICO limit are clamped.
+    args = argsWith(*ico, big, V({{"width", "512"}, {"height", "512"}}), "big.png", "big.ico");
+    QCOMPARE(tokenAfter(args, "-vf"), QStringLiteral("scale=256:256"));
+    args = argsWith(*ico, imageInfo(), V({{"width", "300"}, {"height", "100"}}), "in.png", "out.ico");
+    QCOMPARE(tokenAfter(args, "-vf"), QStringLiteral("scale=256:100"));
+
+    // Sources and explicit sizes within the limit keep the existing behavior.
+    args = argsWith(*ico, imageInfo(), {}, "in.png", "out.ico");
+    QVERIFY(!args.contains("-vf"));
+    args = argsWith(*ico, imageInfo(), V({{"width", "64"}, {"height", "64"}}), "in.png", "out.ico");
+    QCOMPARE(tokenAfter(args, "-vf"), QStringLiteral("scale=64:64"));
 }
 
 void TestOperations::imageResizeCropRotate()

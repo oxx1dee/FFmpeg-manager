@@ -1,4 +1,5 @@
 #include <QApplication>
+#include <QAbstractItemView>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialog>
@@ -6,6 +7,7 @@
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
+#include <QIcon>
 #include <QImage>
 #include <QLabel>
 #include <QLineEdit>
@@ -111,6 +113,8 @@ private slots:
     void cropSingleVisualModesAndRun();
     void cropBatchModesAndRelativeRun();
     void cropPreviewUnavailableManualFallback();
+    void cropModeComboPopupFitsItems();
+    void appIcon();
 
 private:
     QString fixturePath(const QString& name) const;
@@ -1308,6 +1312,76 @@ void TestGui::cropPreviewUnavailableManualFallback()
     QVERIFY2(form.validate(&error), qPrintable(error));
     QVERIFY2(commandPreview->text().contains(QStringLiteral("crop=30:20:0:0")),
              qPrintable(commandPreview->text()));
+}
+
+void TestGui::cropModeComboPopupFitsItems()
+{
+    if (auto* app = qobject_cast<QApplication*>(QCoreApplication::instance()))
+        ui::applyTheme(*app, true);
+    const QList<core::Operation> catalog = core::operationCatalog();
+    const core::Operation* cropOp = nullptr;
+    for (const core::Operation& op : catalog) {
+        if (op.id == QStringLiteral("image_crop")) {
+            cropOp = &op;
+            break;
+        }
+    }
+    QVERIFY(cropOp);
+
+    const MediaInfo wide = probe(fixturePath(QStringLiteral("icon.jpg")));
+    const MediaInfo small = probe(fixturePath(QStringLiteral("small.jpg")));
+    QVERIFY(wide.readable);
+    QVERIFY(small.readable);
+
+    ui::ActionForm form;
+    form.setOperation(*cropOp, {wide, small}, m_ffmpeg.ffmpegPath);
+    form.resize(760, 720);
+    form.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&form));
+
+    auto* combo = form.findChild<QComboBox*>(QStringLiteral("field_cropMode"));
+    QVERIFY(combo);
+    int maxTextWidth = 0;
+    for (int i = 0; i < combo->count(); ++i)
+        maxTextWidth = qMax(maxTextWidth, combo->fontMetrics().horizontalAdvance(combo->itemText(i)));
+    QVERIFY(maxTextWidth > 0);
+    QVERIFY2(combo->width() >= maxTextWidth + 24,
+             qPrintable(QStringLiteral("combo width %1, longest item %2").arg(combo->width()).arg(maxTextWidth)));
+
+    combo->showPopup();
+    QTRY_VERIFY(combo->view() && combo->view()->isVisible());
+    QTest::qWait(100);
+    QWidget* popup = combo->view()->window();
+    QVERIFY(popup);
+    QVERIFY2(popup->width() >= maxTextWidth + 24,
+             qPrintable(QStringLiteral("popup width %1, longest item %2").arg(popup->width()).arg(maxTextWidth)));
+
+    const QAbstractItemView* view = combo->view();
+    const QRect viewportRect = view->viewport()->rect();
+    QCOMPARE(view->model()->rowCount(), combo->count());
+    for (int i = 0; i < combo->count(); ++i) {
+        const QRect itemRect = view->visualRect(view->model()->index(i, 0));
+        QVERIFY2(viewportRect.contains(itemRect),
+                 qPrintable(QStringLiteral("item %1 (%2) rect %3,%4 %5x%6 outside popup viewport %7x%8; popup %9x%10")
+                                .arg(i)
+                                .arg(combo->itemText(i))
+                                .arg(itemRect.x())
+                                .arg(itemRect.y())
+                                .arg(itemRect.width())
+                                .arg(itemRect.height())
+                                .arg(viewportRect.width())
+                                .arg(viewportRect.height())
+                                .arg(popup->width())
+                                .arg(popup->height())));
+    }
+    combo->hidePopup();
+}
+
+void TestGui::appIcon()
+{
+    ui::MainWindow window;
+    QVERIFY(!window.windowIcon().isNull());
+    QVERIFY(!window.windowIcon().pixmap(32, 32).isNull());
 }
 
 void TestGui::themeToggle()

@@ -1,6 +1,10 @@
 cmake_minimum_required(VERSION 3.21)
 
-project(FFmpegManager VERSION 0.3.0 LANGUAGES CXX)
+project(FFmpegManager VERSION 0.3.1 LANGUAGES CXX)
+
+if(WIN32)
+    enable_language(RC)
+endif()
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -44,6 +48,7 @@ target_link_libraries(ffmpeg_core PUBLIC Qt6::Core Qt6::Network)
 add_library(ffmpeg_ui STATIC
     src/ui/Theme.h
     src/ui/Theme.cpp
+    resources/resources.qrc
     src/ui/ActionForm.h
     src/ui/ActionForm.cpp
     src/ui/CropEditor.h
@@ -65,8 +70,17 @@ add_library(ffmpeg_app STATIC
 )
 target_link_libraries(ffmpeg_app PUBLIC ffmpeg_ui)
 
-add_executable(ffmpeg-manager WIN32
+set(FFMPEG_MANAGER_SOURCES
     src/main.cpp
+    packaging/app.rc.in
+)
+if(WIN32)
+    file(TO_CMAKE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/logo/logo.ico" APP_ICON_PATH)
+    configure_file(packaging/app.rc.in "${CMAKE_CURRENT_BINARY_DIR}/app.rc" @ONLY)
+    list(APPEND FFMPEG_MANAGER_SOURCES "${CMAKE_CURRENT_BINARY_DIR}/app.rc")
+endif()
+add_executable(ffmpeg-manager WIN32
+    ${FFMPEG_MANAGER_SOURCES}
 )
 target_link_libraries(ffmpeg-manager PRIVATE ffmpeg_app)
 

@@ -73,6 +73,7 @@ QLabel[state="error"] { color: @error; }
 QLabel[state="running"] { color: @accent; }
 QLabel[state="pending"], QLabel[state="canceled"] { color: @muted; }
 QLineEdit, QPlainTextEdit, QTextEdit, QComboBox {
+    combobox-popup: 0;
     background-color: @field;
     color: @text;
     border: 1px solid @border;
