@@ -96,7 +96,7 @@ QString cleanUserPath(QString path)
 MainWindow::MainWindow(QWidget* parent) : QWidget(parent)
 {
     setObjectName(QStringLiteral("mainRoot"));
-    setWindowTitle(QStringLiteral("FFmpeg Manager 0.1.0"));
+    setWindowTitle(QStringLiteral("FFmpeg Manager 0.2.0"));
     setAcceptDrops(true);
     setMinimumSize(720, 560);
     resize(940, 730);

@@ -12,6 +12,7 @@
 #include <QPlainTextEdit>
 #include <QProcess>
 #include <QPushButton>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QStackedWidget>
 #include <QTemporaryDir>
@@ -643,6 +644,16 @@ void TestGui::settingsDialogCheck()
 
 void TestGui::singleInstanceRoundTrip()
 {
+    // Use a separate local-server name so a running FFmpeg Manager cannot intercept the test traffic.
+    const QByteArray previousUser = qgetenv("USERNAME");
+    qputenv("USERNAME", QByteArray("ffmpeg-manager-test-") + QByteArray::number(QCoreApplication::applicationPid()));
+    const auto restoreUser = qScopeGuard([&]() {
+        if (previousUser.isNull())
+            qunsetenv("USERNAME");
+        else
+            qputenv("USERNAME", previousUser);
+    });
+
     app::SingleInstance server;
     QString error;
     QVERIFY2(server.listen(&error), qPrintable(error));

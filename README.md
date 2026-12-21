@@ -1,4 +1,4 @@
-# FFmpeg Manager 0.1.0
+# FFmpeg Manager 0.2.0
 
 Лёгкая графическая оболочка для Windows 10/11 x64 над уже установленным `ffmpeg`: перетащите файлы в окно, выберите действие и получите результат рядом с исходником. Весь сценарий доступен с клавиатуры. Интерфейс на Qt 6 Widgets (без WebView), русский, тёмная тема по умолчанию и переключатель на светлую.
 
@@ -22,8 +22,8 @@
 
 | Файл | Назначение |
 |---|---|
-| `FFmpegManager-0.1.0-win64-setup.exe` | Установщик для текущего пользователя (без прав администратора) |
-| `FFmpegManager-0.1.0-win64-portable.zip` | Портативная сборка: распаковать и запустить `ffmpeg-manager.exe` |
+| `FFmpegManager-0.2.0-win64-setup.exe` | Установщик для текущего пользователя (без прав администратора) |
+| `FFmpegManager-0.2.0-win64-portable.zip` | Портативная сборка: распаковать и запустить `ffmpeg-manager.exe` |
 
 Установщик ставит программу в `%LOCALAPPDATA%\Programs\FFmpegManager`, создаёт ярлык в меню «Пуск», задачу «Добавить пункт в контекстное меню проводника» (включена) и деинсталлятор. При удалении вызывается `--uninstall-shell`, поэтому разделы реестра `FFmpegManager` и опустевшие родительские ключи удаляются.
 
@@ -104,7 +104,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build.ps1 -NoTests -
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\package.ps1
 ```
 
-Для упаковки нужен установленный Inno Setup 6 (`winget install --id JRSoftware.InnoSetup -e`). Скрипт `scripts/package.ps1` собирает `dist/FFmpegManager-0.1.0-win64\`, `dist/FFmpegManager-0.1.0-win64-portable.zip` и `dist/FFmpegManager-0.1.0-win64-setup.exe`.
+Для упаковки нужен установленный Inno Setup 6 (`winget install --id JRSoftware.InnoSetup -e`). Скрипт `scripts/package.ps1` собирает `dist/FFmpegManager-0.2.0-win64\`, `dist/FFmpegManager-0.2.0-win64-portable.zip` и `dist/FFmpegManager-0.2.0-win64-setup.exe`.
 
 Тесты (`tests/`, Qt Test; `test_gui` запускается ctest с `QT_QPA_PLATFORM=offscreen`):
 
@@ -117,7 +117,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\package.ps1
 | `test_shell` | Запись/удаление ключей оболочки на временном INI-хранилище, настройки |
 | `test_gui` | Клавиатурный сценарий `icon.jpg` → PNG 64×64, пакет и подробности ошибки, отмена клавишами, темы, диалог настроек, передача файлов второму экземпляру |
 
-## Замеры на машине разработки
+## Замеры на машине разработки (0.1.0)
 
 Метод: Windows 11, Release-сборка из установщика (`%LOCALAPPDATA%\Programs\FFmpegManager\ffmpeg-manager.exe`), реальный оконный режим. Холодный запуск — время от `CreateProcess` до появления главного окна (`MainWindowHandle != 0`), 5 запусков. Память — после 3 секунд простоя окна без файлов.
 
@@ -155,4 +155,5 @@ tests/         Qt Test: модульные и интеграционные (ре
 scripts/       build.ps1, package.ps1
 packaging/     installer.iss, README.txt для архива
 SPEC.md        спецификация; PLAN.md — план и статус реализации
+CHANGELOG.md   история версий
 ```
