@@ -4,7 +4,10 @@
 #include "core/TimeUtils.h"
 
 #include <QFileInfo>
+#include <QRect>
 #include <QRegularExpression>
+
+#include <cmath>
 
 namespace core::detail {
 
@@ -326,6 +329,97 @@ QString sameExtOrError(const MediaInfo& info, QString* error)
     return ext;
 }
 
+bool resolveCropRect(const MediaInfo& info, const QVariantMap& values, QRect* out, QString* error)
+{
+    QString mode = rawValue(values, QStringLiteral("cropMode"));
+    if (mode.isEmpty())
+        mode = QStringLiteral("pixels");
+    if (mode != QStringLiteral("pixels") && mode != QStringLiteral("manual")
+        && mode != QStringLiteral("relative")) {
+        if (error)
+            *error = QStringLiteral("Неизвестный способ обрезки.");
+        return false;
+    }
+
+    if (mode == QStringLiteral("relative")) {
+        static const char* const keys[] = {"relLeft", "relTop", "relRight", "relBottom"};
+        const QString labels[] = {QStringLiteral("Левый край"), QStringLiteral("Верхний край"),
+                                  QStringLiteral("Правый край"), QStringLiteral("Нижний край")};
+        double edges[4] = {};
+        for (int i = 0; i < 4; ++i) {
+            QString raw = rawValue(values, QLatin1String(keys[i]));
+            if (raw.isEmpty()) {
+                if (error)
+                    *error = QStringLiteral("Поле «%1»: укажите долю от 0 до 1.").arg(labels[i]);
+                return false;
+            }
+            raw.replace(QLatin1Char(','), QLatin1Char('.'));
+            bool ok = false;
+            const double value = raw.toDouble(&ok);
+            if (!ok || !std::isfinite(value) || value < 0.0 || value > 1.0) {
+                if (error)
+                    *error = QStringLiteral("Поле «%1»: число от 0 до 1.").arg(labels[i]);
+                return false;
+            }
+            edges[i] = value;
+        }
+        if (!(edges[0] < edges[2]) || !(edges[1] < edges[3])) {
+            if (error)
+                *error = QStringLiteral("Левый край должен быть левее правого, а верхний — выше нижнего.");
+            return false;
+        }
+        if (info.width <= 0 || info.height <= 0) {
+            if (error)
+                *error = QStringLiteral(
+                    "Не удалось определить размеры изображения для пропорциональной обрезки.");
+            return false;
+        }
+        const qint64 width = info.width;
+        const qint64 height = info.height;
+        const int x0 = int(qBound<qint64>(0, qRound64(edges[0] * double(width)), width - 1));
+        const int x1 = int(qBound<qint64>(qint64(x0) + 1, qRound64(edges[2] * double(width)), width));
+        const int y0 = int(qBound<qint64>(0, qRound64(edges[1] * double(height)), height - 1));
+        const int y1 = int(qBound<qint64>(qint64(y0) + 1, qRound64(edges[3] * double(height)), height));
+        const int cropWidth = x1 - x0;
+        const int cropHeight = y1 - y0;
+        if (x0 > 16384 || y0 > 16384) {
+            if (error)
+                *error = QStringLiteral("Область обрезки выходит за допустимые координаты (не больше 16384 px).");
+            return false;
+        }
+        if (cropWidth > 16384 || cropHeight > 16384) {
+            if (error)
+                *error = QStringLiteral("Область обрезки больше 16384 px по ширине или высоте.");
+            return false;
+        }
+        *out = QRect(x0, y0, cropWidth, cropHeight);
+        return true;
+    }
+
+    int width = 0;
+    int height = 0;
+    int x = 0;
+    int y = 0;
+    if (!readRequiredPositive(values, QStringLiteral("width"), QStringLiteral("Ширина"), &width, error)
+        || !readRequiredPositive(values, QStringLiteral("height"), QStringLiteral("Высота"), &height, error)
+        || !readIntChecked(values, QStringLiteral("x"), QStringLiteral("X"), 0, 16384, 0, &x, error)
+        || !readIntChecked(values, QStringLiteral("y"), QStringLiteral("Y"), 0, 16384, 0, &y, error)) {
+        return false;
+    }
+    if (info.width > 0 && x + width > info.width) {
+        if (error)
+            *error = QStringLiteral("Область обрезки выходит за ширину изображения (%1 px).").arg(info.width);
+        return false;
+    }
+    if (info.height > 0 && y + height > info.height) {
+        if (error)
+            *error = QStringLiteral("Область обрезки выходит за высоту изображения (%1 px).").arg(info.height);
+        return false;
+    }
+    *out = QRect(x, y, width, height);
+    return true;
+}
+
 } // namespace
 
 // ---------------------------------------------------------------------------
@@ -391,23 +485,9 @@ ResolveResult resolveCrop(const ResolveContext& ctx)
         result.error = error;
         return result;
     }
-    int width = 0;
-    int height = 0;
-    int x = 0;
-    int y = 0;
-    if (!readRequiredPositive(ctx.values, QStringLiteral("width"), QStringLiteral("Ширина"), &width, &error)
-        || !readRequiredPositive(ctx.values, QStringLiteral("height"), QStringLiteral("Высота"), &height, &error)
-        || !readIntChecked(ctx.values, QStringLiteral("x"), QStringLiteral("X"), 0, 16384, 0, &x, &error)
-        || !readIntChecked(ctx.values, QStringLiteral("y"), QStringLiteral("Y"), 0, 16384, 0, &y, &error)) {
+    QRect rect;
+    if (!resolveCropRect(ctx.info, ctx.values, &rect, &error)) {
         result.error = error;
-        return result;
-    }
-    if (ctx.info.width > 0 && x + width > ctx.info.width) {
-        result.error = QStringLiteral("Область обрезки выходит за ширину изображения (%1 px).").arg(ctx.info.width);
-        return result;
-    }
-    if (ctx.info.height > 0 && y + height > ctx.info.height) {
-        result.error = QStringLiteral("Область обрезки выходит за высоту изображения (%1 px).").arg(ctx.info.height);
         return result;
     }
     result.ok = true;
@@ -828,16 +908,15 @@ QStringList buildImageResizeArgs(const BuildContext& ctx)
 
 QStringList buildImageCropArgs(const BuildContext& ctx)
 {
-    int width = 0;
-    int height = 0;
-    int x = 0;
-    int y = 0;
+    QRect rect;
     QString error;
-    readRequiredPositive(ctx.values, QStringLiteral("width"), QStringLiteral("Ширина"), &width, &error);
-    readRequiredPositive(ctx.values, QStringLiteral("height"), QStringLiteral("Высота"), &height, &error);
-    readIntChecked(ctx.values, QStringLiteral("x"), QStringLiteral("X"), 0, 16384, 0, &x, &error);
-    readIntChecked(ctx.values, QStringLiteral("y"), QStringLiteral("Y"), 0, 16384, 0, &y, &error);
-    const QString filter = QStringLiteral("crop=%1:%2:%3:%4").arg(width).arg(height).arg(x).arg(y);
+    if (!resolveCropRect(ctx.info, ctx.values, &rect, &error))
+        return {};
+    const QString filter = QStringLiteral("crop=%1:%2:%3:%4")
+                               .arg(rect.width())
+                               .arg(rect.height())
+                               .arg(rect.x())
+                               .arg(rect.y());
     return {QStringLiteral("-i"), ctx.inputPath, QStringLiteral("-vf"), filter, QStringLiteral("-frames:v"),
             QStringLiteral("1"), ctx.outputPath};
 }

@@ -39,6 +39,7 @@ private slots:
     void batchContinuesAfterFailure();
     void cyrillicAndSpacesInPaths();
     void manualModeAndPreview();
+    void relativeCropBatch();
     void videoAudioSmoke();
     void oddDimensionsAreHandled();
     void invalidCommandFailsAndCleansTemp();
@@ -164,6 +165,12 @@ void TestRunner::initTestCase()
                                QStringLiteral("1"), QStringLiteral("-q:v"), QStringLiteral("3")})
                  .isEmpty(),
              "icon.jpg fixture");
+    QVERIFY2(!generateFixture(QStringLiteral("small.jpg"),
+                              {QStringLiteral("-f"), QStringLiteral("lavfi"), QStringLiteral("-i"),
+                               QStringLiteral("color=c=blue:s=64x48"), QStringLiteral("-frames:v"),
+                               QStringLiteral("1"), QStringLiteral("-q:v"), QStringLiteral("3")})
+                 .isEmpty(),
+             "small.jpg fixture");
     QVERIFY2(!generateFixture(
                  QStringLiteral("video.mp4"),
                  {QStringLiteral("-f"), QStringLiteral("lavfi"), QStringLiteral("-i"),
@@ -585,6 +592,52 @@ void TestRunner::manualModeAndPreview()
 
     jobs = planOne(input, QStringLiteral("manual"), V({{"args", "-i {input} {output}"}, {"ext", "bad ext"}}));
     QVERIFY(!jobs.first().planOk);
+}
+
+void TestRunner::relativeCropBatch()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString wide = copyFixture(dir, QStringLiteral("icon.jpg"));
+    const QString small = copyFixture(dir, QStringLiteral("small.jpg"));
+    QVERIFY(!wide.isEmpty() && !small.isEmpty());
+    const QByteArray wideBytes = readAll(wide);
+    const QByteArray smallBytes = readAll(small);
+    QVERIFY(!wideBytes.isEmpty() && !smallBytes.isEmpty());
+
+    const QVariantMap relative = V({{"cropMode", "relative"},
+                                   {"relLeft", "0.25"},
+                                   {"relTop", "0.25"},
+                                   {"relRight", "0.75"},
+                                   {"relBottom", "0.75"}});
+    const QList<PlannedJob> jobs =
+        planBatch({makeRequest(wide, QStringLiteral("image_crop"), relative),
+                   makeRequest(small, QStringLiteral("image_crop"), relative)},
+                  m_ffmpeg.ffmpegPath);
+    QCOMPARE(jobs.size(), 2);
+    QVERIFY2(jobs.at(0).planOk, qPrintable(jobs.at(0).planError));
+    QVERIFY2(jobs.at(1).planOk, qPrintable(jobs.at(1).planError));
+
+    JobRunner runner;
+    runner.setFfmpegPath(m_ffmpeg.ffmpegPath);
+    QSignalSpy batchSpy(&runner, SIGNAL(batchFinished(int,int,int)));
+    runner.start(jobs);
+    QVERIFY2(waitForSpy(batchSpy, 1, 60000), "batch timeout");
+    QCOMPARE(batchSpy.at(0).at(0).toInt(), 2);
+    QCOMPARE(batchSpy.at(0).at(1).toInt(), 0);
+    QCOMPARE(batchSpy.at(0).at(2).toInt(), 0);
+
+    const MediaInfo wideInfo = probe(jobs.at(0).finalPath);
+    QVERIFY2(wideInfo.readable, qPrintable(wideInfo.error));
+    QCOMPARE(wideInfo.width, 64);
+    QCOMPARE(wideInfo.height, 48);
+    const MediaInfo smallInfo = probe(jobs.at(1).finalPath);
+    QVERIFY2(smallInfo.readable, qPrintable(smallInfo.error));
+    QCOMPARE(smallInfo.width, 32);
+    QCOMPARE(smallInfo.height, 24);
+    QCOMPARE(readAll(wide), wideBytes);
+    QCOMPARE(readAll(small), smallBytes);
+    QVERIFY2(tempFiles(dir.path()).isEmpty(), qPrintable(tempFiles(dir.path()).join(QLatin1Char(','))));
 }
 
 void TestRunner::videoAudioSmoke()

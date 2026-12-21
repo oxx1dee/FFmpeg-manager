@@ -267,9 +267,9 @@ QList<Operation> operationCatalog()
                                QStringLiteral("Отступ сверху в пикселях."));
     cropY.placeholder = QStringLiteral("0");
     ops << makeOperation(QStringLiteral("image_crop"), QStringLiteral("Обрезать изображение"),
-                         QStringLiteral("Вырезать прямоугольную область изображения; формат сохраняется."),
+                         QStringLiteral("Вырезать прямоугольную область изображения по рамке на превью; формат сохраняется."),
                          kCategoryImage,
-                         QStringLiteral("обрезать crop обрезка кадрировать изображение image"),
+                         QStringLiteral("обрезать crop обрезка кадрировать изображение image рамка превью"),
                          {MediaKind::Image}, {widthField(true), heightField(true), cropX, cropY}, resolveCrop,
                          buildImageCropArgs);
 

@@ -123,6 +123,7 @@ private slots:
     void catalogCompleteness();
     void imageConversions();
     void imageResizeCropRotate();
+    void imageCropModes();
     void videoMp4AndWebm();
     void videoRemuxTrimResizeFpsRotateMute();
     void videoGifAndFrame();
@@ -327,6 +328,104 @@ void TestOperations::imageResizeCropRotate()
     args = argsWith(*rotate, imageInfo(), V({{"mode", "Отразить по вертикали"}}), "in.jpg", "out.jpg");
     QCOMPARE(tokenAfter(args, "-vf"), "vflip");
     QVERIFY(!resolveWith(*rotate, imageInfo(), V({{"mode", "по диагонали"}})).ok);
+}
+
+void TestOperations::imageCropModes()
+{
+    const QList<Operation> catalog = operationCatalog();
+    const Operation* crop = opById(catalog, "image_crop");
+    QVERIFY(crop);
+
+    // Manual mode keeps the pixel rectangle contract.
+    const QVariantMap manual = V({{"cropMode", "manual"},
+                                  {"width", "30"},
+                                  {"height", "20"},
+                                  {"x", "5"},
+                                  {"y", "7"}});
+    ResolveResult r = resolveWith(*crop, imageInfo(), manual);
+    QVERIFY2(r.ok, qPrintable(r.error));
+    QCOMPARE(r.outputExt, "png");
+    QCOMPARE(r.suffix, "_cropped");
+    QStringList args = argsWith(*crop, imageInfo(), manual, "in.png", "out.png");
+    QCOMPARE(tokenAfter(args, "-vf"), "crop=30:20:5:7");
+
+    auto relativeValues = [](const QString& left, const QString& top, const QString& right,
+                             const QString& bottom) {
+        return V({{"cropMode", "relative"},
+                  {"relLeft", left},
+                  {"relTop", top},
+                  {"relRight", right},
+                  {"relBottom", bottom}});
+    };
+    MediaInfo info = imageInfo();
+    info.width = 100;
+    info.height = 80;
+    const QVariantMap relative = relativeValues("0.25", "0.25", "0.75", "0.75");
+    r = resolveWith(*crop, info, relative);
+    QVERIFY2(r.ok, qPrintable(r.error));
+    QCOMPARE(r.outputExt, "png");
+    QCOMPARE(r.suffix, "_cropped");
+    args = argsWith(*crop, info, relative, "in.png", "out.png");
+    QCOMPARE(tokenAfter(args, "-vf"), "crop=50:40:25:20");
+    QVERIFY(hasPair(args, "-frames:v", "1"));
+
+    info.width = 64;
+    info.height = 48;
+    args = argsWith(*crop, info, relative, "in.png", "out.png");
+    QCOMPARE(tokenAfter(args, "-vf"), "crop=32:24:16:12");
+
+    info = imageInfo(); // 128x96
+    args = argsWith(*crop, info, relativeValues("0", "0", "1", "1"), "in.png", "out.png");
+    QCOMPARE(tokenAfter(args, "-vf"), "crop=128:96:0:0");
+
+    info.width = 1;
+    info.height = 1;
+    r = resolveWith(*crop, info, relativeValues("0.2", "0.2", "0.4", "0.6"));
+    QVERIFY2(r.ok, qPrintable(r.error));
+    args = argsWith(*crop, info, relativeValues("0.2", "0.2", "0.4", "0.6"), "in.png", "out.png");
+    QCOMPARE(tokenAfter(args, "-vf"), "crop=1:1:0:0");
+
+    // 12-decimal edge fractions round-trip a right-edge crop on a 1024 px image.
+    info.width = 1024;
+    info.height = 100;
+    const QVariantMap edge = relativeValues("0.001953125000", "0", "1.000000000000", "1");
+    r = resolveWith(*crop, info, edge);
+    QVERIFY2(r.ok, qPrintable(r.error));
+    args = argsWith(*crop, info, edge, "in.png", "out.png");
+    QCOMPARE(tokenAfter(args, "-vf"), "crop=1022:100:2:0");
+
+    QVERIFY(!resolveWith(*crop, imageInfo(), V({{"cropMode", "weird"}})).ok);
+    QVERIFY(resolveWith(*crop, imageInfo(), V({{"cropMode", "weird"}})).error.contains(QStringLiteral("Неизвестный способ")));
+    QVERIFY(!resolveWith(*crop, imageInfo(), V({{"cropMode", "relative"}, {"relLeft", "0.1"}})).ok);
+    QVERIFY(argsWith(*crop, imageInfo(), V({{"cropMode", "relative"}, {"relLeft", "0.1"}}), "in.png", "out.png")
+                .isEmpty());
+
+    const QStringList badEdges = {
+        QStringLiteral("-0.1"), QStringLiteral("0.5"), QStringLiteral("0.6"), QStringLiteral("1.1"),
+    };
+    QVERIFY(!resolveWith(*crop, imageInfo(), relativeValues("-0.1", "0", "0.5", "1")).ok);
+    QVERIFY(!resolveWith(*crop, imageInfo(), relativeValues("0.5", "0", "0.5", "1")).ok);
+    QVERIFY(!resolveWith(*crop, imageInfo(), relativeValues("0.6", "0", "0.5", "1")).ok);
+    QVERIFY(!resolveWith(*crop, imageInfo(), relativeValues("0", "0", "1.1", "1")).ok);
+    QVERIFY(!resolveWith(*crop, imageInfo(), relativeValues("0", "0.95", "1", "0.9")).ok);
+    QVERIFY(badEdges.size() == 4);
+
+    info = imageInfo();
+    info.width = 0;
+    info.height = 0;
+    r = resolveWith(*crop, info, relativeValues("0", "0", "1", "1"));
+    QVERIFY(!r.ok);
+    QVERIFY2(r.error.contains(QStringLiteral("размеры")), qPrintable(r.error));
+
+    info.width = 40000;
+    info.height = 100;
+    QVERIFY(!resolveWith(*crop, info, relativeValues("0.5", "0", "0.6", "1")).ok);
+    info.width = 20000;
+    info.height = 100;
+    QVERIFY(!resolveWith(*crop, info, relativeValues("0", "0", "0.9", "1")).ok);
+    info.width = 100;
+    info.height = 20000;
+    QVERIFY(!resolveWith(*crop, info, relativeValues("0", "0", "1", "0.9")).ok);
 }
 
 void TestOperations::videoMp4AndWebm()
