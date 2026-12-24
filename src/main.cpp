@@ -33,7 +33,7 @@ int main(int argc, char* argv[])
     QApplication app(argc, argv);
     QCoreApplication::setOrganizationName(QStringLiteral("FFmpegManager"));
     QCoreApplication::setApplicationName(QStringLiteral("FFmpegManager"));
-    QCoreApplication::setApplicationVersion(QStringLiteral("0.3.1"));
+    QCoreApplication::setApplicationVersion(QStringLiteral("0.4.0"));
     Q_INIT_RESOURCE(resources);
     QApplication::setWindowIcon(QIcon(QStringLiteral(":/logo.ico")));
 

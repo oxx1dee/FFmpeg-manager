@@ -5,6 +5,7 @@
 #include <QVariantMap>
 #include <QWidget>
 
+#include "core/FfmpegLocator.h"
 #include "core/MediaProbe.h"
 #include "core/Operation.h"
 
@@ -28,7 +29,7 @@ public:
     explicit ActionForm(QWidget* parent = nullptr);
 
     void setOperation(const core::Operation& operation, const QList<core::MediaInfo>& files,
-                      const QString& ffmpegPath);
+                      const core::FfmpegInfo& ffmpeg);
     QVariantMap values() const;
     bool validate(QString* error = nullptr) const;
 
@@ -97,7 +98,7 @@ private:
 
     core::Operation m_operation;
     QList<core::MediaInfo> m_files;
-    QString m_ffmpegPath;
+    core::FfmpegInfo m_ffmpeg;
     QString m_outputDir;
     QString m_outputDirText;
     QList<FieldEntry> m_entries;

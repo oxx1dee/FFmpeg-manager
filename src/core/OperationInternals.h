@@ -46,6 +46,17 @@ inline QStringList compressBitrates()
     return {QStringLiteral("64k"), QStringLiteral("96k"), QStringLiteral("128k"), QStringLiteral("192k")};
 }
 
+inline QStringList upscaleFactors()
+{
+    return {QStringLiteral("×2"), QStringLiteral("×3"), QStringLiteral("×4"), QStringLiteral("×8"),
+            QStringLiteral("×16")};
+}
+
+inline QStringList upscaleBackends()
+{
+    return {QStringLiteral("Стандартный (Lanczos)"), QStringLiteral("libplacebo (GPU, Vulkan)")};
+}
+
 bool parseManualArgs(const QString& text, QStringList* tokens, QString* error);
 QString formatNumber(double value);
 QString formatSeconds(double value);
@@ -60,6 +71,8 @@ ResolveResult resolveVideoWebm(const ResolveContext& ctx);
 ResolveResult resolveRemux(const ResolveContext& ctx);
 ResolveResult resolveVideoTrim(const ResolveContext& ctx);
 ResolveResult resolveVideoResize(const ResolveContext& ctx);
+ResolveResult resolveImageUpscale(const ResolveContext& ctx);
+ResolveResult resolveVideoUpscale(const ResolveContext& ctx);
 ResolveResult resolveVideoFps(const ResolveContext& ctx);
 ResolveResult resolveVideoRotate(const ResolveContext& ctx);
 ResolveResult resolveVideoMute(const ResolveContext& ctx);
@@ -86,6 +99,8 @@ QStringList buildVideoWebmArgs(const BuildContext& ctx);
 QStringList buildRemuxArgs(const BuildContext& ctx);
 QStringList buildVideoTrimArgs(const BuildContext& ctx);
 QStringList buildVideoResizeArgs(const BuildContext& ctx);
+QStringList buildImageUpscaleArgs(const BuildContext& ctx);
+QStringList buildVideoUpscaleArgs(const BuildContext& ctx);
 QStringList buildVideoFpsArgs(const BuildContext& ctx);
 QStringList buildVideoRotateArgs(const BuildContext& ctx);
 QStringList buildVideoMuteArgs(const BuildContext& ctx);

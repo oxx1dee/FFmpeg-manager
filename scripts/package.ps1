@@ -5,7 +5,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$version = '0.3.1'
+$version = '0.4.0'
 $packageName = "FFmpegManager-$version-win64"
 $qtRoot = if ($env:QT_ROOT) { $env:QT_ROOT } else { 'C:\Qt\6.8.3\mingw_64' }
 $mingwBin = if ($env:MINGW_BIN) { $env:MINGW_BIN } else { 'C:\Qt\Tools\mingw1310_64\bin' }

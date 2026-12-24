@@ -124,6 +124,7 @@ private slots:
     void imageConversions();
     void imageIcoLimits();
     void imageResizeCropRotate();
+    void upscaleActions();
     void imageCropModes();
     void videoMp4AndWebm();
     void videoRemuxTrimResizeFpsRotateMute();
@@ -139,7 +140,7 @@ private slots:
 void TestOperations::catalogCompleteness()
 {
     const QList<Operation> catalog = operationCatalog();
-    QVERIFY(catalog.size() >= 32);
+    QVERIFY(catalog.size() >= 34);
 
     QSet<QString> ids;
     for (const Operation& op : catalog) {
@@ -166,8 +167,9 @@ void TestOperations::catalogCompleteness()
 
     const QStringList expected = {
         "image_png", "image_jpg", "image_webp", "image_bmp", "image_tiff", "image_ico",
-        "image_resize", "image_crop", "image_rotate",
-        "video_mp4", "video_webm", "video_remux", "video_trim", "video_resize", "video_fps",
+        "image_resize", "image_crop", "image_rotate", "image_upscale",
+        "video_mp4", "video_webm", "video_remux", "video_trim", "video_resize", "video_upscale",
+        "video_fps",
         "video_rotate", "video_mute", "video_gif", "video_frame", "video_concat",
         "video_replace_audio", "video_speed",
         "audio_mp3", "audio_wav", "audio_flac", "audio_ogg", "audio_m4a", "audio_trim",
@@ -360,6 +362,197 @@ void TestOperations::imageResizeCropRotate()
     args = argsWith(*rotate, imageInfo(), V({{"mode", "Отразить по вертикали"}}), "in.jpg", "out.jpg");
     QCOMPARE(tokenAfter(args, "-vf"), "vflip");
     QVERIFY(!resolveWith(*rotate, imageInfo(), V({{"mode", "по диагонали"}})).ok);
+}
+
+void TestOperations::upscaleActions()
+{
+    const QList<Operation> catalog = operationCatalog();
+    const Operation* image = opById(catalog, "image_upscale");
+    const Operation* video = opById(catalog, "video_upscale");
+    QVERIFY(image);
+    QVERIFY(video);
+    QCOMPARE(image->title, QStringLiteral("Увеличить изображение"));
+    QCOMPARE(video->title, QStringLiteral("Увеличить видео"));
+    QCOMPARE(image->category, QStringLiteral("Изображения"));
+    QCOMPARE(video->category, QStringLiteral("Видео"));
+    QCOMPARE(image->kinds.size(), 1);
+    QVERIFY(image->kinds.contains(MediaKind::Image));
+    QCOMPARE(video->kinds.size(), 1);
+    QVERIFY(video->kinds.contains(MediaKind::Video));
+    QVERIFY(image->keywords.contains(QStringLiteral("апскейл")));
+    QVERIFY(image->keywords.contains(QStringLiteral("upscale")));
+    QVERIFY(video->keywords.contains(QStringLiteral("апскейл")));
+
+    auto fieldOf = [](const Operation& op, const QString& key) -> const FieldSpec* {
+        for (const FieldSpec& field : op.fields) {
+            if (field.key == key)
+                return &field;
+        }
+        return nullptr;
+    };
+    for (const Operation* op : {image, video}) {
+        const FieldSpec* factor = fieldOf(*op, QStringLiteral("factor"));
+        const FieldSpec* backend = fieldOf(*op, QStringLiteral("backend"));
+        QVERIFY(factor);
+        QVERIFY(backend);
+        QCOMPARE(factor->kind, FieldKind::Choice);
+        QCOMPARE(factor->label, QStringLiteral("Увеличение"));
+        QCOMPARE(factor->choices, QStringList({"×2", "×3", "×4", "×8", "×16"}));
+        QCOMPARE(factor->defaultValue.toString(), QStringLiteral("×2"));
+        QCOMPARE(backend->kind, FieldKind::Choice);
+        QCOMPARE(backend->label, QStringLiteral("Алгоритм"));
+        QCOMPARE(backend->choices,
+                 QStringList({"Стандартный (Lanczos)", "libplacebo (GPU, Vulkan)"}));
+        QCOMPARE(backend->defaultValue.toString(), QStringLiteral("Стандартный (Lanczos)"));
+    }
+
+    // Image defaults: ×2 standard Lanczos, source format and suffix preserved.
+    ResolveResult r = resolveWith(*image, imageInfo("jpg"));
+    QVERIFY2(r.ok, qPrintable(r.error));
+    QCOMPARE(r.outputExt, QStringLiteral("jpg"));
+    QCOMPARE(r.suffix, QStringLiteral("_upscaled"));
+    QStringList args = argsWith(*image, imageInfo("jpg"), {}, "in.jpg", "out.jpg");
+    QCOMPARE(args, QStringList({"-i", "in.jpg", "-vf",
+                                "scale=iw*2:ih*2:flags=lanczos+accurate_rnd+full_chroma_int", "-frames:v", "1",
+                                "out.jpg"}));
+
+    const QList<QPair<QString, int>> factors = {{QStringLiteral("×3"), 3},
+                                                {QStringLiteral("×4"), 4},
+                                                {QStringLiteral("×8"), 8},
+                                                {QStringLiteral("×16"), 16}};
+    for (const auto& f : factors) {
+        const QVariantMap values = V({{"factor", f.first}});
+        r = resolveWith(*image, imageInfo("png"), values);
+        QVERIFY2(r.ok, qPrintable(r.error));
+        QCOMPARE(r.outputExt, QStringLiteral("png"));
+        args = argsWith(*image, imageInfo("png"), values, "in.png", "out.png");
+        QCOMPARE(tokenAfter(args, "-vf"),
+                 QStringLiteral("scale=iw*%1:ih*%1:flags=lanczos+accurate_rnd+full_chroma_int").arg(f.second));
+        QVERIFY(hasPair(args, "-frames:v", "1"));
+    }
+
+    const QVariantMap libplaceboImage = V({{"factor", "×4"}, {"backend", "libplacebo (GPU, Vulkan)"}});
+    r = resolveWith(*image, imageInfo("png"), libplaceboImage);
+    QVERIFY2(r.ok, qPrintable(r.error));
+    args = argsWith(*image, imageInfo("png"), libplaceboImage, "in.png", "out.png");
+    QCOMPARE(tokenAfter(args, "-vf"), QStringLiteral("libplacebo=w=iw*4:h=ih*4:upscaler=lanczos"));
+    QVERIFY(hasPair(args, "-frames:v", "1"));
+
+    // Image errors.
+    r = resolveWith(*image, imageInfo("png"), V({{"factor", "×5"}}));
+    QVERIFY(!r.ok);
+    QVERIFY(r.error.contains(QStringLiteral("Увеличение")));
+    QVERIFY(r.error.contains(QStringLiteral("недопустимое значение")));
+    r = resolveWith(*image, imageInfo("png"), V({{"backend", "Нейросеть"}}));
+    QVERIFY(!r.ok);
+    QVERIFY(r.error.contains(QStringLiteral("Алгоритм")));
+    MediaInfo noSize = imageInfo("png");
+    noSize.width = 0;
+    noSize.height = 0;
+    r = resolveWith(*image, noSize);
+    QVERIFY(!r.ok);
+    QVERIFY(r.error.contains(QStringLiteral("размеры")));
+    MediaInfo largeImage = imageInfo("png");
+    largeImage.width = 2000;
+    largeImage.height = 100;
+    r = resolveWith(*image, largeImage, V({{"factor", "×8"}}));
+    QVERIFY2(r.ok, qPrintable(r.error));
+    r = resolveWith(*image, largeImage, V({{"factor", "×16"}}));
+    QVERIFY(!r.ok);
+    QVERIFY(r.error.contains(QStringLiteral("больше 16384")));
+    MediaInfo exactLimit = imageInfo("png");
+    exactLimit.width = 1024;
+    exactLimit.height = 1024;
+    r = resolveWith(*image, exactLimit, V({{"factor", "×16"}}));
+    QVERIFY2(r.ok, qPrintable(r.error));
+    QVERIFY(argsWith(*image, imageInfo("png"), V({{"factor", "×5"}}), "in.png", "out.png").isEmpty());
+
+    // Video defaults and tail.
+    r = resolveWith(*video, videoInfo("mkv"));
+    QVERIFY2(r.ok, qPrintable(r.error));
+    QCOMPARE(r.outputExt, QStringLiteral("mp4"));
+    QCOMPARE(r.suffix, QStringLiteral("_upscaled"));
+    args = argsWith(*video, videoInfo("mp4"), {}, "in.mp4", "out.mp4");
+    QCOMPARE(tokenAfter(args, "-vf"),
+             "scale=trunc(iw*2/2)*2:trunc(ih*2/2)*2:flags=lanczos+accurate_rnd+full_chroma_int");
+    QVERIFY(hasPair(args, "-c:v", "libx264"));
+    QVERIFY(hasPair(args, "-crf", "23"));
+    QVERIFY(hasPair(args, "-pix_fmt", "yuv420p"));
+    QVERIFY(hasPair(args, "-c:a", "aac"));
+    QVERIFY(hasPair(args, "-b:a", "192k"));
+    QVERIFY(hasPair(args, "-movflags", "+faststart"));
+    QCOMPARE(args.last(), QStringLiteral("out.mp4"));
+
+    for (const auto& f : factors) {
+        const QVariantMap values = V({{"factor", f.first}});
+        r = resolveWith(*video, videoInfo("mp4"), values);
+        QVERIFY2(r.ok, qPrintable(r.error));
+        args = argsWith(*video, videoInfo("mp4"), values, "in.mp4", "out.mp4");
+        QCOMPARE(tokenAfter(args, "-vf"),
+                 QStringLiteral("scale=trunc(iw*%1/2)*2:trunc(ih*%1/2)*2:flags=lanczos+accurate_rnd+full_chroma_int")
+                     .arg(f.second));
+    }
+
+    const QVariantMap libplaceboVideo = V({{"factor", "×3"}, {"backend", "libplacebo (GPU, Vulkan)"}});
+    r = resolveWith(*video, videoInfo("mkv"), libplaceboVideo);
+    QVERIFY2(r.ok, qPrintable(r.error));
+    QCOMPARE(r.outputExt, QStringLiteral("mp4"));
+    args = argsWith(*video, videoInfo("mp4"), libplaceboVideo, "in.mp4", "out.mp4");
+    QCOMPARE(tokenAfter(args, "-vf"),
+             "libplacebo=w=trunc(iw*3/2)*2:h=trunc(ih*3/2)*2:upscaler=lanczos");
+    QVERIFY(hasPair(args, "-c:v", "libx264"));
+    QVERIFY(hasPair(args, "-crf", "23"));
+    QVERIFY(hasPair(args, "-pix_fmt", "yuv420p"));
+    QVERIFY(hasPair(args, "-c:a", "aac"));
+    QVERIFY(hasPair(args, "-b:a", "192k"));
+    QVERIFY(hasPair(args, "-movflags", "+faststart"));
+
+    // Video errors.
+    r = resolveWith(*video, videoInfo("mp4"), V({{"factor", "×5"}}));
+    QVERIFY(!r.ok);
+    QVERIFY(r.error.contains(QStringLiteral("Увеличение")));
+    r = resolveWith(*video, videoInfo("mp4"), V({{"backend", "Нейросеть"}}));
+    QVERIFY(!r.ok);
+    QVERIFY(r.error.contains(QStringLiteral("Алгоритм")));
+    MediaInfo noSizeVideo = videoInfo("mp4");
+    noSizeVideo.width = 0;
+    noSizeVideo.height = 0;
+    r = resolveWith(*video, noSizeVideo);
+    QVERIFY(!r.ok);
+    QVERIFY(r.error.contains(QStringLiteral("размеры")));
+    MediaInfo largeVideo = videoInfo("mp4");
+    largeVideo.width = 1025;
+    largeVideo.height = 1024;
+    r = resolveWith(*video, largeVideo, V({{"factor", "×16"}}));
+    QVERIFY(!r.ok);
+    QVERIFY(r.error.contains(QStringLiteral("больше 16384")));
+    MediaInfo exactVideo = videoInfo("mp4");
+    exactVideo.width = 1024;
+    exactVideo.height = 1024;
+    r = resolveWith(*video, exactVideo, V({{"factor", "×16"}}));
+    QVERIFY2(r.ok, qPrintable(r.error));
+    QVERIFY(argsWith(*video, videoInfo("mp4"), V({{"factor", "×5"}}), "in.mp4", "out.mp4").isEmpty());
+
+    // Applicability and search.
+    auto idsFor = [&catalog](const QList<MediaInfo>& files, const QString& query = {}) {
+        QStringList ids;
+        for (const Operation& op : applicableOperations(catalog, files, query))
+            ids.append(op.id);
+        return ids;
+    };
+    const QStringList imageIds = idsFor({imageInfo()});
+    QVERIFY(imageIds.contains("image_upscale"));
+    QVERIFY(!imageIds.contains("video_upscale"));
+    const QStringList videoIds = idsFor({videoInfo()});
+    QVERIFY(videoIds.contains("video_upscale"));
+    QVERIFY(!videoIds.contains("image_upscale"));
+    const QStringList audioIds = idsFor({audioInfo()});
+    QVERIFY(!audioIds.contains("image_upscale"));
+    QVERIFY(!audioIds.contains("video_upscale"));
+    QVERIFY(idsFor({imageInfo()}, QStringLiteral("апскейл")).contains("image_upscale"));
+    QVERIFY(!idsFor({imageInfo()}, QStringLiteral("апскейл")).contains("video_upscale"));
+    QVERIFY(idsFor({videoInfo()}, QStringLiteral("libplacebo")).contains("video_upscale"));
+    QVERIFY(idsFor({imageInfo()}, QStringLiteral("увеличить")).contains("image_upscale"));
 }
 
 void TestOperations::imageCropModes()

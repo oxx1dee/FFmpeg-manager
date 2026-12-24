@@ -164,3 +164,13 @@
 - [x] **Step 1:** RED-тесты: `test_gui::cropModeComboPopupFitsItems` (все пункты `field_cropMode` внутри viewport popup, ширина вмещает длинный текст), `test_operations::imageIcoLimits` и `test_runner::icoLargeAutoSize` (авто `scale=256:256` и реальный ICO 256×256), `test_gui::appIcon`.
 - [x] **Step 2:** Исправления: `combobox-popup: 0` для `QComboBox` в QSS; в `buildImageArgs` для ICO авто 256×256 при превышении и ограничение явных размеров; ресурс `resources/resources.qrc` с `:/logo.ico`, `QApplication::setWindowIcon`/`MainWindow::setWindowIcon`, RC-ресурс `packaging/app.rc.in` с `logo/logo.ico`.
 - [x] **Step 3:** Версия 0.3.1 во всех местах синхронизации, `SetupIconFile` в установщике; полная сборка/ctest 6/6, упаковка в `dist/0.3.1/` без переноса старых артефактов, проверка установки/удаления и портативного запуска; факты в `SPEC.md` §16, коммит `chore: release 0.3.1` и тег `0.3.1`.
+
+### Task 13: Увеличение изображений и видео (0.4.0)
+
+Дизайн: `docs/superpowers/specs/2026-12-24-upscale-design.md`; план: `docs/superpowers/plans/2026-12-24-upscale.md`.
+
+- [x] **Step 1:** Ядро: действия `image_upscale`/`video_upscale` (`factor` ×2/×3/×4/×8/×16, `backend` «Стандартный (Lanczos)»/«libplacebo (GPU, Vulkan)»), общий разбор и проверка лимита 16384 px, сборка фильтров Lanczos/libplacebo и `mp4Tail(23)`; тесты `test_operations::upscaleActions`.
+- [x] **Step 2:** `FfmpegInfo::hasLibplacebo`: разбор `ffmpeg -hide_banner -filters` по точному имени фильтра, ошибка/таймаут не влияют на валидность; тесты `test_media::locateFfmpegDetectsLibplacebo`/`filterListParsing`.
+- [x] **Step 3:** UI: `ActionForm::setOperation` принимает `FfmpegInfo`, список алгоритмов фильтруется по `hasLibplacebo`, подсказка зависит от доступности; `MainWindow::openAction` передаёт `m_ffmpeg`; тесты `test_gui::upscaleFormAndKeyboardRun`/`upscaleBackendAvailability`.
+- [x] **Step 4:** Интеграционные smoke-тесты `test_runner::imageUpscaleSmoke`, `videoUpscaleSmoke` (включая нечётный исходник), `libplaceboSmoke` (пропускается без фильтра); `scripts/build.ps1` — ctest 6/6.
+- [x] **Step 5:** Версия 0.4.0 во всех местах синхронизации, упаковка в `dist/0.4.0/` без изменения старых артефактов, обновление `README.md`, `SPEC.md`, `CHANGELOG.md`, `PLAN.md`; факты в `SPEC.md` §16; коммит без push.

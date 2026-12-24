@@ -10,8 +10,10 @@ struct FfmpegInfo {
     QString ffprobePath;
     QString version;
     QString error;
+    bool hasLibplacebo = false;
 };
 
+bool hasFilterInList(const QString& filterListOutput, const QString& filterName);
 FfmpegInfo locateFfmpeg(const QString& configuredPath = {});
 
 } // namespace core

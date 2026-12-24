@@ -136,6 +136,55 @@ bool readChoiceChecked(const QVariantMap& values, const QString& key, const QStr
     return true;
 }
 
+struct UpscaleValues {
+    int factor = 2;
+    QString backend;
+    qint64 width = 0;
+    qint64 height = 0;
+};
+
+bool readUpscaleValues(const QVariantMap& values, const MediaInfo& info, UpscaleValues* out, QString* error)
+{
+    QString factorText;
+    if (!readChoiceChecked(values, QStringLiteral("factor"), QStringLiteral("Увеличение"), upscaleFactors(),
+                           upscaleFactors().first(), &factorText, error))
+        return false;
+    static const int kFactors[] = {2, 3, 4, 8, 16};
+    out->factor = kFactors[upscaleFactors().indexOf(factorText)];
+    if (!readChoiceChecked(values, QStringLiteral("backend"), QStringLiteral("Алгоритм"), upscaleBackends(),
+                           upscaleBackends().first(), &out->backend, error))
+        return false;
+    if (info.width <= 0 || info.height <= 0) {
+        if (error)
+            *error = QStringLiteral("Не удалось определить размеры исходного файла для увеличения.");
+        return false;
+    }
+    const qint64 width = qint64(info.width) * out->factor;
+    const qint64 height = qint64(info.height) * out->factor;
+    if (width > 16384 || height > 16384) {
+        if (error)
+            *error = QStringLiteral("Результат увеличения больше 16384 px по стороне: %1×%2.")
+                         .arg(width)
+                         .arg(height);
+        return false;
+    }
+    out->width = width;
+    out->height = height;
+    return true;
+}
+
+QString upscaleFilter(const UpscaleValues& up, bool video)
+{
+    const QString factor = QString::number(up.factor);
+    const QString width = video ? QStringLiteral("trunc(iw*%1/2)*2").arg(factor)
+                                : QStringLiteral("iw*%1").arg(factor);
+    const QString height = video ? QStringLiteral("trunc(ih*%1/2)*2").arg(factor)
+                                 : QStringLiteral("ih*%1").arg(factor);
+    if (up.backend == upscaleBackends().at(1))
+        return QStringLiteral("libplacebo=w=%1:h=%2:upscaler=lanczos").arg(width, height);
+    return QStringLiteral("scale=%1:%2:flags=lanczos+accurate_rnd+full_chroma_int").arg(width, height);
+}
+
 bool readOptionalSize(const QVariantMap& values, const QString& key, const QString& label, int* out,
                       QString* error)
 {
@@ -611,6 +660,41 @@ ResolveResult resolveVideoResize(const ResolveContext& ctx)
     return result;
 }
 
+ResolveResult resolveVideoUpscale(const ResolveContext& ctx)
+{
+    ResolveResult result;
+    QString error;
+    UpscaleValues up;
+    if (!readUpscaleValues(ctx.values, ctx.info, &up, &error)) {
+        result.error = error;
+        return result;
+    }
+    result.ok = true;
+    result.outputExt = QStringLiteral("mp4");
+    result.suffix = QStringLiteral("_upscaled");
+    return result;
+}
+
+ResolveResult resolveImageUpscale(const ResolveContext& ctx)
+{
+    ResolveResult result;
+    QString error;
+    UpscaleValues up;
+    if (!readUpscaleValues(ctx.values, ctx.info, &up, &error)) {
+        result.error = error;
+        return result;
+    }
+    const QString ext = sameExtOrError(ctx.info, &error);
+    if (ext.isEmpty()) {
+        result.error = error;
+        return result;
+    }
+    result.ok = true;
+    result.outputExt = ext;
+    result.suffix = QStringLiteral("_upscaled");
+    return result;
+}
+
 ResolveResult resolveVideoFps(const ResolveContext& ctx)
 {
     ResolveResult result;
@@ -999,6 +1083,27 @@ QStringList buildVideoResizeArgs(const BuildContext& ctx)
     readSizeValues(ctx.values, true, &size, &error);
     QStringList args = {QStringLiteral("-i"), ctx.inputPath, QStringLiteral("-vf"),
                         scaleFilter(size.width, size.height, size.fit, true)};
+    args << mp4Tail(23) << ctx.outputPath;
+    return args;
+}
+
+QStringList buildImageUpscaleArgs(const BuildContext& ctx)
+{
+    UpscaleValues up;
+    QString error;
+    if (!readUpscaleValues(ctx.values, ctx.info, &up, &error))
+        return {};
+    return {QStringLiteral("-i"), ctx.inputPath, QStringLiteral("-vf"), upscaleFilter(up, false),
+            QStringLiteral("-frames:v"), QStringLiteral("1"), ctx.outputPath};
+}
+
+QStringList buildVideoUpscaleArgs(const BuildContext& ctx)
+{
+    UpscaleValues up;
+    QString error;
+    if (!readUpscaleValues(ctx.values, ctx.info, &up, &error))
+        return {};
+    QStringList args = {QStringLiteral("-i"), ctx.inputPath, QStringLiteral("-vf"), upscaleFilter(up, true)};
     args << mp4Tail(23) << ctx.outputPath;
     return args;
 }

@@ -22,6 +22,7 @@ using detail::buildImageArgs;
 using detail::buildImageCropArgs;
 using detail::buildImageResizeArgs;
 using detail::buildImageRotateArgs;
+using detail::buildImageUpscaleArgs;
 using detail::buildRemuxArgs;
 using detail::buildReplaceAudioArgs;
 using detail::buildVideoFrameArgs;
@@ -33,6 +34,7 @@ using detail::buildVideoResizeArgs;
 using detail::buildVideoRotateArgs;
 using detail::buildVideoSpeedArgs;
 using detail::buildVideoTrimArgs;
+using detail::buildVideoUpscaleArgs;
 using detail::buildVideoWebmArgs;
 using detail::resolveAudioCompress;
 using detail::resolveAudioConvert;
@@ -45,6 +47,7 @@ using detail::resolveCrop;
 using detail::resolveImageConversion;
 using detail::resolveImageRotate;
 using detail::resolveImageSameExt;
+using detail::resolveImageUpscale;
 using detail::resolveManual;
 using detail::resolveRemux;
 using detail::resolveReplaceAudio;
@@ -57,6 +60,7 @@ using detail::resolveVideoResize;
 using detail::resolveVideoRotate;
 using detail::resolveVideoSpeed;
 using detail::resolveVideoTrim;
+using detail::resolveVideoUpscale;
 using detail::resolveVideoWebm;
 
 const QString kCategoryImage = QStringLiteral("Изображения");
@@ -284,6 +288,25 @@ QList<Operation> operationCatalog()
                      detail::rotateImageModes().first())},
         resolveImageRotate, buildImageRotateArgs);
 
+    const QString upscaleFactorHint =
+        QStringLiteral("Ширина и высота результата умножаются на 2, 3, 4, 8 или 16; результат — не больше "
+                       "16384 px по каждой стороне.");
+    const QString upscaleBackendHint =
+        QStringLiteral("Стандартный Lanczos работает всегда; libplacebo использует GPU через Vulkan и требует "
+                       "полной сборки ffmpeg и рабочего Vulkan.");
+    ops << makeOperation(
+        QStringLiteral("image_upscale"), QStringLiteral("Увеличить изображение"),
+        QStringLiteral("Увеличить изображение в 2, 3, 4, 8 или 16 раз; формат сохраняется. На полной сборке "
+                       "ffmpeg доступен libplacebo (GPU, Vulkan)."),
+        kCategoryImage,
+        QStringLiteral("увеличить увеличение апскейл upscale разрешение качество изображение image"),
+        {MediaKind::Image},
+        {choiceField(QStringLiteral("factor"), QStringLiteral("Увеличение"), detail::upscaleFactors(),
+                     detail::upscaleFactors().first(), upscaleFactorHint),
+         choiceField(QStringLiteral("backend"), QStringLiteral("Алгоритм"), detail::upscaleBackends(),
+                     detail::upscaleBackends().first(), upscaleBackendHint)},
+        resolveImageUpscale, buildImageUpscaleArgs);
+
     // ---- Video ----
     ops << makeOperation(
         QStringLiteral("video_mp4"), QStringLiteral("MP4 (H.264)"),
@@ -331,6 +354,18 @@ QList<Operation> operationCatalog()
         kCategoryVideo, QStringLiteral("изменить размер resize масштаб scale видео video уменьшить"),
         {MediaKind::Video}, {widthField(), heightField(), keepAspectField()}, resolveVideoResize,
         buildVideoResizeArgs);
+
+    ops << makeOperation(
+        QStringLiteral("video_upscale"), QStringLiteral("Увеличить видео"),
+        QStringLiteral("Увеличить видео в 2, 3, 4, 8 или 16 раз; результат в MP4 (H.264). На полной сборке "
+                       "ffmpeg доступен libplacebo (GPU, Vulkan)."),
+        kCategoryVideo,
+        QStringLiteral("увеличить увеличение апскейл upscale разрешение качество видео video"), {MediaKind::Video},
+        {choiceField(QStringLiteral("factor"), QStringLiteral("Увеличение"), detail::upscaleFactors(),
+                     detail::upscaleFactors().first(), upscaleFactorHint),
+         choiceField(QStringLiteral("backend"), QStringLiteral("Алгоритм"), detail::upscaleBackends(),
+                     detail::upscaleBackends().first(), upscaleBackendHint)},
+        resolveVideoUpscale, buildVideoUpscaleArgs);
 
     FieldSpec fpsField = intField(QStringLiteral("fps"), QStringLiteral("FPS"), 30, 1, 120, false, QStringLiteral("кадр/с"),
                                   QStringLiteral("Частота кадров результата."));

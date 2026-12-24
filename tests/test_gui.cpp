@@ -99,6 +99,8 @@ private slots:
     void cleanupTestCase();
 
     void keyboardPngConversion();
+    void upscaleFormAndKeyboardRun();
+    void upscaleBackendAvailability();
     void compactSizeFields();
     void brokenFileOnlyManualAndKeyboard();
     void batchManualMixedAndDetails();
@@ -296,6 +298,237 @@ void TestGui::keyboardPngConversion()
     QVERIFY(window.filePaths().isEmpty());
     QCOMPARE(filesList->count(), 0);
     QVERIFY(!progress->isVisible());
+}
+
+void TestGui::upscaleFormAndKeyboardRun()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString source = copyIcon(dir);
+    QVERIFY(!source.isEmpty());
+    const QByteArray originalBytes = readAll(source);
+
+    ui::MainWindow window;
+    window.show();
+    window.activateWindow();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QVERIFY(window.addFiles({source}));
+
+    auto* filter = window.findChild<QLineEdit*>(QStringLiteral("actionFilter"));
+    auto* actionList = window.findChild<QListWidget*>(QStringLiteral("actionList"));
+    QVERIFY(filter);
+    QVERIFY(actionList);
+    filter->setText(QStringLiteral("увеличить изображение"));
+    int row = -1;
+    for (int i = 0; i < actionList->count(); ++i) {
+        if (actionList->item(i)->text().contains(QStringLiteral("Увеличить изображение"))) {
+            row = i;
+            break;
+        }
+    }
+    QVERIFY(row >= 0);
+    actionList->setCurrentRow(row);
+    filter->setFocus();
+    QTest::keyClick(filter, Qt::Key_Return);
+
+    auto* stack = window.findChild<QStackedWidget*>(QStringLiteral("mainStack"));
+    auto* formPage = window.findChild<QWidget*>(QStringLiteral("formPage"));
+    QVERIFY(stack);
+    QVERIFY(formPage);
+    QCOMPARE(stack->currentWidget(), formPage);
+
+    auto* factor = window.findChild<QComboBox*>(QStringLiteral("field_factor"));
+    auto* backend = window.findChild<QComboBox*>(QStringLiteral("field_backend"));
+    auto* preview = window.findChild<QLabel*>(QStringLiteral("commandPreview"));
+    QVERIFY(factor);
+    QVERIFY(backend);
+    QVERIFY(preview);
+    QCOMPARE(factor->count(), 5);
+    QCOMPARE(factor->itemText(0), QStringLiteral("×2"));
+    QCOMPARE(factor->itemText(1), QStringLiteral("×3"));
+    QCOMPARE(factor->itemText(2), QStringLiteral("×4"));
+    QCOMPARE(factor->itemText(3), QStringLiteral("×8"));
+    QCOMPARE(factor->itemText(4), QStringLiteral("×16"));
+    QCOMPARE(factor->currentText(), QStringLiteral("×2"));
+    if (m_ffmpeg.hasLibplacebo) {
+        QCOMPARE(backend->count(), 2);
+        QCOMPARE(backend->itemText(1), QStringLiteral("libplacebo (GPU, Vulkan)"));
+    } else {
+        QCOMPARE(backend->count(), 1);
+        QCOMPARE(backend->itemText(0), QStringLiteral("Стандартный (Lanczos)"));
+    }
+    QCOMPARE(backend->currentText(), QStringLiteral("Стандартный (Lanczos)"));
+    QVERIFY2(preview->text().contains(
+                 QStringLiteral("scale=iw*2:ih*2:flags=lanczos+accurate_rnd+full_chroma_int")),
+             qPrintable(preview->text()));
+
+    factor->setCurrentIndex(2);
+    QVERIFY2(preview->text().contains(
+                 QStringLiteral("scale=iw*4:ih*4:flags=lanczos+accurate_rnd+full_chroma_int")),
+             qPrintable(preview->text()));
+    factor->setCurrentIndex(0);
+    QTRY_COMPARE(window.focusWidget(), static_cast<QWidget*>(factor));
+
+    factor->setFocus();
+    QTest::keyClick(factor, Qt::Key_Tab);
+    QTRY_COMPARE(window.focusWidget(), static_cast<QWidget*>(backend));
+    factor->setFocus();
+
+    QSignalSpy batchSpy(&window, &ui::MainWindow::batchFinished);
+    QTest::keyClick(factor, Qt::Key_Return, Qt::ControlModifier);
+    QVERIFY(waitForSpy(batchSpy, 1, 30000));
+    QCOMPARE(batchSpy.at(0).at(0).toInt(), 1);
+    QCOMPARE(batchSpy.at(0).at(1).toInt(), 0);
+    QCOMPARE(batchSpy.at(0).at(2).toInt(), 0);
+
+    const QString output = dir.filePath(QStringLiteral("icon_upscaled.jpg"));
+    QVERIFY2(QFileInfo::exists(output), qPrintable(output));
+    const MediaInfo outputInfo = probe(output);
+    QVERIFY2(outputInfo.readable, qPrintable(outputInfo.error));
+    QCOMPARE(outputInfo.kind, MediaKind::Image);
+    QCOMPARE(outputInfo.ext, QStringLiteral("jpg"));
+    QCOMPARE(outputInfo.width, 256);
+    QCOMPARE(outputInfo.height, 192);
+    QCOMPARE(readAll(source), originalBytes);
+    QVERIFY(tempFiles(dir.path()).isEmpty());
+
+    auto* form = window.findChild<ui::ActionForm*>(QStringLiteral("actionForm"));
+    QVERIFY(form);
+    QVERIFY(factor->isEnabled());
+    QVERIFY(backend->isEnabled());
+    form->setBusy(true);
+    QVERIFY(!factor->isEnabled());
+    QVERIFY(!backend->isEnabled());
+    form->setBusy(false);
+    QVERIFY(factor->isEnabled());
+    QVERIFY(backend->isEnabled());
+
+    QTest::keyClick(factor, Qt::Key_Escape);
+    auto* actionsPage = window.findChild<QWidget*>(QStringLiteral("actionsPage"));
+    QVERIFY(actionsPage);
+    QCOMPARE(stack->currentWidget(), actionsPage);
+    QTRY_COMPARE(window.focusWidget(), static_cast<QWidget*>(filter));
+}
+
+void TestGui::upscaleBackendAvailability()
+{
+    const QList<Operation> catalog = operationCatalog();
+    auto opById = [&catalog](const QString& id) -> const Operation* {
+        for (const Operation& op : catalog) {
+            if (op.id == id)
+                return &op;
+        }
+        return nullptr;
+    };
+    const Operation* imageOp = opById(QStringLiteral("image_upscale"));
+    const Operation* videoOp = opById(QStringLiteral("video_upscale"));
+    QVERIFY(imageOp);
+    QVERIFY(videoOp);
+
+    MediaInfo imageInfo;
+    imageInfo.path = fixturePath(QStringLiteral("icon.jpg"));
+    imageInfo.ext = QStringLiteral("jpg");
+    imageInfo.kind = MediaKind::Image;
+    imageInfo.readable = true;
+    imageInfo.width = 128;
+    imageInfo.height = 96;
+
+    MediaInfo videoInfo;
+    videoInfo.path = m_fixtureDir.filePath(QStringLiteral("clip.mkv"));
+    videoInfo.ext = QStringLiteral("mkv");
+    videoInfo.kind = MediaKind::Video;
+    videoInfo.readable = true;
+    videoInfo.width = 160;
+    videoInfo.height = 120;
+
+    // Essentials-like build without libplacebo: only standard backend is exposed.
+    FfmpegInfo noLib = m_ffmpeg;
+    noLib.hasLibplacebo = false;
+    for (const auto& item : {std::pair<const Operation*, MediaInfo>{imageOp, imageInfo},
+                             std::pair<const Operation*, MediaInfo>{videoOp, videoInfo}}) {
+        const bool isVideo = item.first == videoOp;
+        ui::ActionForm form;
+        form.setOperation(*item.first, {item.second}, noLib);
+        form.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&form));
+        auto* factor = form.findChild<QComboBox*>(QStringLiteral("field_factor"));
+        auto* backend = form.findChild<QComboBox*>(QStringLiteral("field_backend"));
+        auto* preview = form.findChild<QLabel*>(QStringLiteral("commandPreview"));
+        QVERIFY(factor);
+        QVERIFY(backend);
+        QVERIFY(preview);
+        QCOMPARE(factor->count(), 5);
+        QCOMPARE(factor->currentText(), QStringLiteral("×2"));
+        QCOMPARE(backend->count(), 1);
+        QCOMPARE(backend->itemText(0), QStringLiteral("Стандартный (Lanczos)"));
+        QCOMPARE(backend->currentText(), QStringLiteral("Стандартный (Lanczos)"));
+        QCOMPARE(form.values().value(QStringLiteral("factor")).toString(), QStringLiteral("×2"));
+        QCOMPARE(form.values().value(QStringLiteral("backend")).toString(),
+                 QStringLiteral("Стандартный (Lanczos)"));
+        const QString filter2x = isVideo
+            ? QStringLiteral("scale=trunc(iw*2/2)*2:trunc(ih*2/2)*2:flags=lanczos+accurate_rnd+full_chroma_int")
+            : QStringLiteral("scale=iw*2:ih*2:flags=lanczos+accurate_rnd+full_chroma_int");
+        QVERIFY2(preview->text().contains(filter2x), qPrintable(preview->text()));
+        if (isVideo)
+            QVERIFY2(preview->text().contains(QStringLiteral("libx264")), qPrintable(preview->text()));
+
+        factor->setCurrentIndex(1);
+        const QString filter3x = isVideo
+            ? QStringLiteral("scale=trunc(iw*3/2)*2:trunc(ih*3/2)*2:flags=lanczos+accurate_rnd+full_chroma_int")
+            : QStringLiteral("scale=iw*3:ih*3:flags=lanczos+accurate_rnd+full_chroma_int");
+        QVERIFY2(preview->text().contains(filter3x), qPrintable(preview->text()));
+        QCOMPARE(form.values().value(QStringLiteral("factor")).toString(), QStringLiteral("×3"));
+        QVERIFY(!backend->currentText().contains(QStringLiteral("libplacebo")));
+    }
+
+    // Full build with libplacebo: second backend is selectable and changes the preview.
+    FfmpegInfo withLib = m_ffmpeg;
+    withLib.hasLibplacebo = true;
+    {
+        ui::ActionForm form;
+        form.setOperation(*imageOp, {imageInfo}, withLib);
+        form.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&form));
+        auto* factor = form.findChild<QComboBox*>(QStringLiteral("field_factor"));
+        auto* backend = form.findChild<QComboBox*>(QStringLiteral("field_backend"));
+        auto* preview = form.findChild<QLabel*>(QStringLiteral("commandPreview"));
+        QVERIFY(factor);
+        QVERIFY(backend);
+        QVERIFY(preview);
+        QCOMPARE(backend->count(), 2);
+        QCOMPARE(backend->itemText(0), QStringLiteral("Стандартный (Lanczos)"));
+        QCOMPARE(backend->itemText(1), QStringLiteral("libplacebo (GPU, Vulkan)"));
+        QCOMPARE(backend->currentText(), QStringLiteral("Стандартный (Lanczos)"));
+        backend->setCurrentIndex(1);
+        QCOMPARE(form.values().value(QStringLiteral("backend")).toString(),
+                 QStringLiteral("libplacebo (GPU, Vulkan)"));
+        QVERIFY2(preview->text().contains(
+                     QStringLiteral("libplacebo=w=iw*2:h=ih*2:upscaler=lanczos")),
+                 qPrintable(preview->text()));
+
+        form.setBusy(true);
+        QVERIFY(!factor->isEnabled());
+        QVERIFY(!backend->isEnabled());
+        form.setBusy(false);
+        QVERIFY(factor->isEnabled());
+        QVERIFY(backend->isEnabled());
+    }
+    {
+        ui::ActionForm form;
+        form.setOperation(*videoOp, {videoInfo}, withLib);
+        form.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&form));
+        auto* backend = form.findChild<QComboBox*>(QStringLiteral("field_backend"));
+        auto* preview = form.findChild<QLabel*>(QStringLiteral("commandPreview"));
+        QVERIFY(backend);
+        QVERIFY(preview);
+        QCOMPARE(backend->count(), 2);
+        backend->setCurrentIndex(1);
+        QVERIFY2(preview->text().contains(
+                     QStringLiteral("libplacebo=w=trunc(iw*2/2)*2:h=trunc(ih*2/2)*2:upscaler=lanczos")),
+                 qPrintable(preview->text()));
+        QVERIFY2(preview->text().contains(QStringLiteral("libx264")), qPrintable(preview->text()));
+    }
 }
 
 void TestGui::compactSizeFields()
@@ -1279,7 +1512,7 @@ void TestGui::cropPreviewUnavailableManualFallback()
     info.height = 0;
 
     ui::ActionForm form;
-    form.setOperation(*cropOp, {info}, m_ffmpeg.ffmpegPath);
+    form.setOperation(*cropOp, {info}, m_ffmpeg);
     auto* modeCombo = form.findChild<QComboBox*>(QStringLiteral("field_cropMode"));
     auto* previewLabel = form.findChild<QLabel*>(QStringLiteral("cropPreviewLabel"));
     auto* editor = form.findChild<ui::CropEditor*>(QStringLiteral("cropEditor"));
@@ -1334,7 +1567,7 @@ void TestGui::cropModeComboPopupFitsItems()
     QVERIFY(small.readable);
 
     ui::ActionForm form;
-    form.setOperation(*cropOp, {wide, small}, m_ffmpeg.ffmpegPath);
+    form.setOperation(*cropOp, {wide, small}, m_ffmpeg);
     form.resize(760, 720);
     form.show();
     QVERIFY(QTest::qWaitForWindowExposed(&form));

@@ -61,7 +61,35 @@ bool runVersion(const QString& ffmpegPath, QString* version, QString* error)
     return true;
 }
 
+bool runFilterList(const QString& ffmpegPath)
+{
+    QProcess proc;
+    proc.start(ffmpegPath, {QStringLiteral("-hide_banner"), QStringLiteral("-filters")});
+    if (!proc.waitForStarted(3000))
+        return false;
+    if (!proc.waitForFinished(5000)) {
+        proc.kill();
+        proc.waitForFinished(1000);
+        return false;
+    }
+    if (proc.exitCode() != 0)
+        return false;
+    const QString out = QString::fromUtf8(proc.readAllStandardOutput() + proc.readAllStandardError());
+    return hasFilterInList(out, QStringLiteral("libplacebo"));
+}
+
 } // namespace
+
+bool hasFilterInList(const QString& filterListOutput, const QString& filterName)
+{
+    const QStringList lines = filterListOutput.split(QLatin1Char('\n'));
+    for (const QString& line : lines) {
+        const QStringList tokens = line.simplified().split(QLatin1Char(' '), Qt::SkipEmptyParts);
+        if (tokens.size() >= 3 && tokens.at(1) == filterName && tokens.at(2).contains(QStringLiteral("->")))
+            return true;
+    }
+    return false;
+}
 
 FfmpegInfo locateFfmpeg(const QString& configuredPath)
 {
@@ -155,6 +183,7 @@ FfmpegInfo locateFfmpeg(const QString& configuredPath)
         info.valid = true;
         info.ffmpegPath = candidateInfo.absoluteFilePath();
         info.version = version;
+        info.hasLibplacebo = runFilterList(info.ffmpegPath);
 
         // ffprobe: next to ffmpeg, then PATH.
         const QDir ffmpegDir = candidateInfo.absoluteDir();

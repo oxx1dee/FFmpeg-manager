@@ -16,6 +16,8 @@ private slots:
     void initTestCase();
     void locateFfmpegFindsInstalledTools();
     void locateFfmpegIgnoresBadConfiguredPath();
+    void locateFfmpegDetectsLibplacebo();
+    void filterListParsing();
     void probeImage();
     void probeVideoWithAudio();
     void probeAudio();
@@ -66,6 +68,43 @@ void TestMedia::locateFfmpegIgnoresBadConfiguredPath()
     const FfmpegInfo info = locateFfmpeg(QStringLiteral("C:/definitely/not/here/ffmpeg.exe"));
     QVERIFY2(info.valid, qPrintable(info.error));
     QVERIFY(QFileInfo::exists(info.ffmpegPath));
+}
+
+void TestMedia::locateFfmpegDetectsLibplacebo()
+{
+    QProcess proc;
+    proc.start(m_ffmpeg.ffmpegPath, {QStringLiteral("-hide_banner"), QStringLiteral("-filters")});
+    QVERIFY(proc.waitForStarted(3000));
+    QVERIFY(proc.waitForFinished(5000));
+    QCOMPARE(proc.exitCode(), 0);
+    const QString out = QString::fromUtf8(proc.readAllStandardOutput() + proc.readAllStandardError());
+    const bool expected = hasFilterInList(out, QStringLiteral("libplacebo"));
+    QCOMPARE(m_ffmpeg.hasLibplacebo, expected);
+    if (m_ffmpeg.ffmpegPath.contains(QStringLiteral("essentials"), Qt::CaseInsensitive))
+        QVERIFY(!m_ffmpeg.hasLibplacebo);
+}
+
+void TestMedia::filterListParsing()
+{
+    const QString sample = QStringLiteral(
+        "Filters:\n"
+        "  T.. = Timeline support\n"
+        "  ------ --------------------------------------------\n"
+        " .. scale             V->V       Scale the input video size and/or convert the image format.\n"
+        " .. libplacebo        V->V       GPU accelerated video processing.\n"
+        " .. vpp_qsv           V->V       Some description mentioning libplacebo.\n");
+    QVERIFY(hasFilterInList(sample, QStringLiteral("libplacebo")));
+    QVERIFY(hasFilterInList(sample, QStringLiteral("scale")));
+    QVERIFY(!hasFilterInList(sample, QStringLiteral("placebo")));
+    QVERIFY(!hasFilterInList(sample, QStringLiteral("libplacebo2")));
+    QVERIFY(!hasFilterInList(sample, QStringLiteral("nonexistent")));
+    QVERIFY(!hasFilterInList(QString(), QStringLiteral("libplacebo")));
+
+    const QString descriptionOnly = QStringLiteral(
+        "Filters:\n"
+        " .. scale             V->V       Runs libplacebo internally.\n"
+        " .. vpp_qsv           V->V       libplacebo-like processing.\n");
+    QVERIFY(!hasFilterInList(descriptionOnly, QStringLiteral("libplacebo")));
 }
 
 void TestMedia::probeImage()

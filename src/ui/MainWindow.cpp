@@ -103,7 +103,7 @@ MainWindow::MainWindow(QWidget* parent) : QWidget(parent)
 {
     initAppResources();
     setObjectName(QStringLiteral("mainRoot"));
-    setWindowTitle(QStringLiteral("FFmpeg Manager 0.3.1"));
+    setWindowTitle(QStringLiteral("FFmpeg Manager 0.4.0"));
     setWindowIcon(QIcon(QStringLiteral(":/logo.ico")));
     setAcceptDrops(true);
     setMinimumSize(720, 560);
@@ -835,8 +835,7 @@ void MainWindow::openAction(int catalogIndex)
         return;
     m_activeOperationIndex = catalogIndex;
     m_actionForm->setBusy(false);
-    m_actionForm->setOperation(m_catalog.at(catalogIndex), m_files,
-                               m_ffmpeg.valid ? m_ffmpeg.ffmpegPath : QString());
+    m_actionForm->setOperation(m_catalog.at(catalogIndex), m_files, m_ffmpeg);
     disableChildDrops(m_actionForm);
     m_formScroll->verticalScrollBar()->setValue(0);
     m_stack->setCurrentWidget(m_formPage);

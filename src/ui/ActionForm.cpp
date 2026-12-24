@@ -175,11 +175,11 @@ ActionForm::ActionForm(QWidget* parent) : QWidget(parent)
 }
 
 void ActionForm::setOperation(const core::Operation& operation, const QList<core::MediaInfo>& files,
-                              const QString& ffmpegPath)
+                              const core::FfmpegInfo& ffmpeg)
 {
     m_operation = operation;
     m_files = files;
-    m_ffmpegPath = ffmpegPath;
+    m_ffmpeg = ffmpeg;
     m_titleLabel->setText(operation.title.isEmpty() ? QStringLiteral("Действие") : operation.title);
     m_descriptionLabel->setText(operation.description);
     m_descriptionLabel->setVisible(!operation.description.isEmpty());
@@ -219,12 +219,30 @@ void ActionForm::rebuildFields()
     if (isImageCrop()) {
         buildCropFields(host);
     } else {
+        QList<core::FieldSpec> fields = m_operation.fields;
+        for (core::FieldSpec& spec : fields) {
+            if (spec.key != QStringLiteral("backend") || spec.kind != core::FieldKind::Choice)
+                continue;
+            if (m_ffmpeg.hasLibplacebo) {
+                spec.hint = QStringLiteral("Стандартный Lanczos работает всегда; libplacebo использует GPU через "
+                                           "Vulkan и требует полной сборки ffmpeg и рабочего Vulkan.");
+            } else {
+                QStringList available;
+                for (const QString& choice : spec.choices) {
+                    if (!choice.contains(QStringLiteral("libplacebo")))
+                        available.append(choice);
+                }
+                spec.choices = available;
+                spec.hint = QStringLiteral(
+                    "Встроенное увеличение Lanczos (фильтр scale); работает на любой сборке ffmpeg.");
+            }
+        }
         auto* form = new QFormLayout(host);
         form->setContentsMargins(0, 0, 0, 0);
         form->setHorizontalSpacing(12);
         form->setVerticalSpacing(4);
         form->setLabelAlignment(Qt::AlignLeft | Qt::AlignVCenter);
-        addFieldRows(form, host, m_operation.fields, false);
+        addFieldRows(form, host, fields, false);
     }
 
     m_fieldsSlot->addWidget(host);
@@ -636,7 +654,7 @@ void ActionForm::ensureCropPreviewLoaded()
         } else {
             QString error;
             const QImage image =
-                loadCropPreviewImage(first.path, m_ffmpegPath, QSize(first.width, first.height), &error);
+                loadCropPreviewImage(first.path, m_ffmpeg.ffmpegPath, QSize(first.width, first.height), &error);
             if (image.isNull()) {
                 m_cropPreviewError =
                     error.isEmpty() ? QStringLiteral("Не удалось загрузить превью изображения.") : error;
@@ -1263,7 +1281,7 @@ QString ActionForm::previewCommandText() const
         return QStringLiteral("Команда появится после исправления параметров.");
 
     QStringList full;
-    full << (m_ffmpegPath.isEmpty() ? QStringLiteral("ffmpeg") : m_ffmpegPath);
+    full << (m_ffmpeg.ffmpegPath.isEmpty() ? QStringLiteral("ffmpeg") : m_ffmpeg.ffmpegPath);
     full << core::ffmpegCommonArgs();
     full << args;
     return core::previewCommand(full);

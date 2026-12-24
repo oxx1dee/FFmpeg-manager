@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.21)
 
-project(FFmpegManager VERSION 0.3.1 LANGUAGES CXX)
+project(FFmpegManager VERSION 0.4.0 LANGUAGES CXX)
 
 if(WIN32)
     enable_language(RC)

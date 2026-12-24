@@ -48,6 +48,9 @@ private slots:
     void manualModeAndPreview();
     void relativeCropBatch();
     void videoAudioSmoke();
+    void imageUpscaleSmoke();
+    void videoUpscaleSmoke();
+    void libplaceboSmoke();
     void oddDimensionsAreHandled();
     void invalidCommandFailsAndCleansTemp();
     void cancelAllStopsBatch();
@@ -771,6 +774,138 @@ void TestRunner::videoAudioSmoke()
     QVERIFY(!speed.hasAudio);
     QVERIFY2(speed.durationSec > 0.15 && speed.durationSec < 0.9, qPrintable(QString::number(speed.durationSec)));
     QVERIFY2(tempFiles(dir.path()).isEmpty(), qPrintable(tempFiles(dir.path()).join(QLatin1Char(','))));
+}
+
+void TestRunner::imageUpscaleSmoke()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString input = copyFixture(dir, QStringLiteral("icon.jpg"));
+    QVERIFY(!input.isEmpty());
+    const QByteArray originalBytes = readAll(input);
+    QVERIFY(!originalBytes.isEmpty());
+
+    const QList<PlannedJob> jobs = planOne(input, QStringLiteral("image_upscale"), V({{"factor", "×2"}}));
+    QCOMPARE(jobs.size(), 1);
+    QVERIFY2(jobs.first().planOk, qPrintable(jobs.first().planError));
+    const QString finalPath = jobs.first().finalPath;
+    QCOMPARE(QFileInfo(finalPath).fileName(), QStringLiteral("icon_upscaled.jpg"));
+
+    JobRunner runner;
+    runner.setFfmpegPath(m_ffmpeg.ffmpegPath);
+    QSignalSpy finishedSpy(&runner, SIGNAL(jobFinished(int,int,QString,QString,QString,QString)));
+    QSignalSpy batchSpy(&runner, SIGNAL(batchFinished(int,int,int)));
+    runner.start(jobs);
+    QVERIFY2(waitForSpy(batchSpy, 1, 30000), "batch timeout");
+    QCOMPARE(batchSpy.at(0).at(0).toInt(), 1);
+    QCOMPARE(batchSpy.at(0).at(1).toInt(), 0);
+    QCOMPARE(batchSpy.at(0).at(2).toInt(), 0);
+    QVERIFY2(finishedSpy.at(0).at(1).toInt() == 0, qPrintable(finishedSpy.at(0).at(4).toString()));
+
+    QVERIFY(QFileInfo::exists(finalPath));
+    const MediaInfo result = probe(finalPath);
+    QVERIFY2(result.readable, qPrintable(result.error));
+    QCOMPARE(result.kind, MediaKind::Image);
+    QCOMPARE(result.ext, QStringLiteral("jpg"));
+    QCOMPARE(result.width, 256);
+    QCOMPARE(result.height, 192);
+    QCOMPARE(readAll(input), originalBytes);
+    QVERIFY2(tempFiles(dir.path()).isEmpty(), qPrintable(tempFiles(dir.path()).join(QLatin1Char(','))));
+}
+
+void TestRunner::videoUpscaleSmoke()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString input = copyFixture(dir, QStringLiteral("video.mp4"));
+    QVERIFY(!input.isEmpty());
+    const QByteArray originalBytes = readAll(input);
+    QVERIFY(!originalBytes.isEmpty());
+
+    const QList<PlannedJob> jobs = planOne(input, QStringLiteral("video_upscale"), V({{"factor", "×2"}}));
+    QCOMPARE(jobs.size(), 1);
+    QVERIFY2(jobs.first().planOk, qPrintable(jobs.first().planError));
+    const QString finalPath = jobs.first().finalPath;
+    QCOMPARE(QFileInfo(finalPath).fileName(), QStringLiteral("video_upscaled.mp4"));
+
+    JobRunner runner;
+    runner.setFfmpegPath(m_ffmpeg.ffmpegPath);
+    QSignalSpy finishedSpy(&runner, SIGNAL(jobFinished(int,int,QString,QString,QString,QString)));
+    QSignalSpy batchSpy(&runner, SIGNAL(batchFinished(int,int,int)));
+    runner.start(jobs);
+    QVERIFY2(waitForSpy(batchSpy, 1, 60000), "batch timeout");
+    QCOMPARE(batchSpy.at(0).at(0).toInt(), 1);
+    QCOMPARE(batchSpy.at(0).at(1).toInt(), 0);
+    QCOMPARE(batchSpy.at(0).at(2).toInt(), 0);
+    QVERIFY2(finishedSpy.at(0).at(1).toInt() == 0, qPrintable(finishedSpy.at(0).at(4).toString()));
+
+    QVERIFY(QFileInfo::exists(finalPath));
+    const MediaInfo result = probe(finalPath);
+    QVERIFY2(result.readable, qPrintable(result.error));
+    QCOMPARE(result.kind, MediaKind::Video);
+    QCOMPARE(result.ext, QStringLiteral("mp4"));
+    QCOMPARE(result.width, 320);
+    QCOMPARE(result.height, 240);
+    QVERIFY(result.hasAudio);
+    QCOMPARE(readAll(input), originalBytes);
+    QVERIFY2(tempFiles(dir.path()).isEmpty(), qPrintable(tempFiles(dir.path()).join(QLatin1Char(','))));
+
+    // Odd source dimensions with ×3 round down to even sides for H.264 yuv420p.
+    const QString odd = copyFixture(dir, QStringLiteral("odd.mp4"));
+    QVERIFY(!odd.isEmpty());
+    const MediaInfo oddInfo = probe(odd);
+    QCOMPARE(oddInfo.width, 63);
+    QCOMPARE(oddInfo.height, 47);
+    const QByteArray oddBytes = readAll(odd);
+    const QList<PlannedJob> oddJobs = planOne(odd, QStringLiteral("video_upscale"), V({{"factor", "×3"}}));
+    QCOMPARE(oddJobs.size(), 1);
+    QVERIFY2(oddJobs.first().planOk, qPrintable(oddJobs.first().planError));
+    JobRunner oddRunner;
+    oddRunner.setFfmpegPath(m_ffmpeg.ffmpegPath);
+    QSignalSpy oddFinishedSpy(&oddRunner, SIGNAL(jobFinished(int,int,QString,QString,QString,QString)));
+    QSignalSpy oddBatchSpy(&oddRunner, SIGNAL(batchFinished(int,int,int)));
+    oddRunner.start(oddJobs);
+    QVERIFY2(waitForSpy(oddBatchSpy, 1, 60000), "odd batch timeout");
+    QCOMPARE(oddBatchSpy.at(0).at(0).toInt(), 1);
+    QCOMPARE(oddBatchSpy.at(0).at(1).toInt(), 0);
+    QVERIFY2(oddFinishedSpy.at(0).at(1).toInt() == 0,
+             qPrintable(oddFinishedSpy.at(0).at(4).toString()));
+    const MediaInfo oddResult = probe(oddJobs.first().finalPath);
+    QVERIFY2(oddResult.readable, qPrintable(oddResult.error));
+    QCOMPARE(oddResult.width, 188);
+    QCOMPARE(oddResult.height, 140);
+    QCOMPARE(readAll(odd), oddBytes);
+    QVERIFY2(tempFiles(dir.path()).isEmpty(), qPrintable(tempFiles(dir.path()).join(QLatin1Char(','))));
+}
+
+void TestRunner::libplaceboSmoke()
+{
+    if (!m_ffmpeg.hasLibplacebo)
+        QSKIP("Локальная сборка ffmpeg без фильтра libplacebo");
+
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString input = copyFixture(dir, QStringLiteral("icon.jpg"));
+    QVERIFY(!input.isEmpty());
+    const QList<PlannedJob> jobs = planOne(input, QStringLiteral("image_upscale"),
+                                           V({{"factor", "×2"}, {"backend", "libplacebo (GPU, Vulkan)"}}));
+    QCOMPARE(jobs.size(), 1);
+    QVERIFY2(jobs.first().planOk, qPrintable(jobs.first().planError));
+
+    JobRunner runner;
+    runner.setFfmpegPath(m_ffmpeg.ffmpegPath);
+    QSignalSpy finishedSpy(&runner, SIGNAL(jobFinished(int,int,QString,QString,QString,QString)));
+    QSignalSpy batchSpy(&runner, SIGNAL(batchFinished(int,int,int)));
+    runner.start(jobs);
+    QVERIFY2(waitForSpy(batchSpy, 1, 60000), "batch timeout");
+    QCOMPARE(batchSpy.at(0).at(0).toInt(), 1);
+    QCOMPARE(batchSpy.at(0).at(1).toInt(), 0);
+    QVERIFY2(finishedSpy.at(0).at(1).toInt() == 0, qPrintable(finishedSpy.at(0).at(4).toString()));
+
+    const MediaInfo result = probe(jobs.first().finalPath);
+    QVERIFY2(result.readable, qPrintable(result.error));
+    QCOMPARE(result.width, 256);
+    QCOMPARE(result.height, 192);
 }
 
 void TestRunner::oddDimensionsAreHandled()
